@@ -121,6 +121,58 @@ public final class Chemin {
 		return pas;
 	}
 
+	/**
+	 * Le chemin lissé : depuis chaque point, on file en ligne droite vers la case la plus lointaine qu'on
+	 * peut rejoindre à plat sans que le corps (0,6 de large) touche une case impraticable. Un joueur ne
+	 * marche pas en escalier de case en case.
+	 */
+	public static List<Case> lisser(Terrain t, Case depart, List<Case> chemin) {
+		if (chemin.size() < 2) {
+			return chemin;
+		}
+		List<Case> lisse = new ArrayList<>();
+		Case de = depart;
+		int i = 0;
+		while (i < chemin.size()) {
+			int loin = i;
+			for (int j = chemin.size() - 1; j > i; j--) {
+				if (droitLibre(t, de, chemin.get(j))) {
+					loin = j;
+					break;
+				}
+			}
+			lisse.add(chemin.get(loin));
+			de = chemin.get(loin);
+			i = loin + 1;
+		}
+		return lisse;
+	}
+
+	/** Ligne droite à plat de a vers b, le corps du joueur (demi-largeur 0,3, plus une marge) toujours sur des cases praticables. */
+	static boolean droitLibre(Terrain t, Case a, Case b) {
+		if (a.y != b.y) {
+			return false;
+		}
+		double ax = a.x + 0.5;
+		double az = a.z + 0.5;
+		double dx = b.x + 0.5 - ax;
+		double dz = b.z + 0.5 - az;
+		int pas = (int) Math.ceil(Math.sqrt(dx * dx + dz * dz) / 0.1);
+		final double demi = 0.35;
+		for (int k = 0; k <= pas; k++) {
+			double x = ax + dx * k / pas;
+			double z = az + dz * k / pas;
+			for (double ox : new double[] {-demi, demi}) {
+				for (double oz : new double[] {-demi, demi}) {
+					if (!t.debout((int) Math.floor(x + ox), a.y, (int) Math.floor(z + oz))) {
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
 	private static List<Case> remonter(Map<Case, Case> venantDe, Case fin, Case depart) {
 		List<Case> chemin = new ArrayList<>();
 		for (Case c = fin; c != null && !c.equals(depart); c = venantDe.get(c)) {

@@ -62,6 +62,12 @@ final class Hud {
 		List<Component> lignes = new ArrayList<>();
 		lignes.add(Component.translatable("moisson.hud.titre", Component.translatable("moisson.etat." + cle(session.etat()))));
 		lignes.add(Component.translatable("moisson.hud.recoltes", session.recoltes()));
+		if (session.parHeure() > 0) {
+			lignes.add(Component.translatable("moisson.hud.rythme", session.parHeure()));
+		}
+		if (session.shulkersRemplis() > 0) {
+			lignes.add(Component.translatable("moisson.hud.shulkers", session.shulkersRemplis()));
+		}
 		lignes.add(Component.translatable("moisson.hud.replantees", session.replantees(), session.aResemer()));
 		if (session.nonConfirmees() > 0) {
 			lignes.add(Component.translatable("moisson.hud.non_confirmees", session.nonConfirmees()).withStyle(ChatFormatting.GOLD));
@@ -92,6 +98,7 @@ final class Hud {
 			case "vise", "récolte" -> "recolte";
 			case "sème" -> "seme";
 			case "pause" -> "pause";
+			case "range" -> "range";
 			default -> "attend";
 		};
 	}

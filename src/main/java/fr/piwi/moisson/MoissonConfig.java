@@ -43,17 +43,27 @@ public final class MoissonConfig {
 	// --- Rythme ---
 	/** Délai (en ticks, 20 = 1 s) entre deux gestes, tiré au hasard entre min et max. */
 	public int delaiMin = 2;
-	public int delaiMax = 5;
+	public int delaiMax = 6;
 	/** Vitesse maximale de la caméra, en degrés par tick. */
 	public int vitesseRegard = 25;
 	/** Distance de travail en blocs (Minecraft permet 4,5 ; un peu moins paraît plus naturel). */
 	public double portee = 4.0;
+	/** Petits mouvements de caméra quand il n'y a rien à faire (on attend la repousse). */
+	public boolean cameraVivante = true;
+	/** Écart maximal de cette caméra en degrés (horizontal ; moitié moins en vertical). */
+	public double amplitudeCamera = 0.75;
 
 	// --- Fin ---
 	/** Tout est récolté : s'arrêter (sinon on attend la repousse, sur place). */
 	public boolean arreterQuandFini = false;
 	/** Rien à faire : revenir là où on a activé. */
 	public boolean retourAuDepart = true;
+
+	// --- Inventaire ---
+	/** Inventaire plein : poser une shulker de l'inventaire, y ranger la récolte, la reprendre, continuer. */
+	public boolean remplirShulkers = true;
+	/** Graines gardées sur soi (par sorte) pour resemer ; le surplus part dans la shulker avec la récolte. */
+	public int grainesGardees = 64;
 
 	// --- Sécurité ---
 	public boolean arretInventairePlein = true;
@@ -90,6 +100,8 @@ public final class MoissonConfig {
 		delaiMin = Math.clamp(delaiMin, 1, 40);
 		delaiMax = Math.clamp(delaiMax, delaiMin, 80);
 		vitesseRegard = Math.clamp(vitesseRegard, 5, 90);
+		amplitudeCamera = Math.clamp(amplitudeCamera, 0.0, 5.0);
+		grainesGardees = Math.clamp(grainesGardees, 16, 256);
 		portee = Math.clamp(portee, 2.0, 4.5);
 		vieMin = Math.clamp(vieMin, 0, 19);
 		rayonMonstres = Math.clamp(rayonMonstres, 0, 32);

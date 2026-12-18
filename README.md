@@ -43,11 +43,37 @@ paquets d'un joueur qui casse et clique à la main.
   - dégâts, vie basse, monstre proche, mort ;
   - téléportation ou changement de monde, déconnexion ;
   - en option, « tout est récolté ».
-- **Caméra naturelle** : elle tourne par petits pas vers chaque plante, comme un joueur.
-- **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, semis, buissons cueillis, butin.
+- **Gestes humains** (voir [Humanisation](#humanisation)) : caméra qui ralentit en arrivant sur un
+  point au hasard de la plante, clic là où le viseur touche vraiment, rythme en cloche, rangées suivies
+  dans l'ordre, chemin en ligne droite, regard qui varie, caméra vivante quand il attend.
+- **Rangement en shulker** : inventaire plein et quelque chose par terre qui ne rentre plus → il pose
+  une shulker de son inventaire à côté de lui (jamais sur la terre labourée ni sur une plante), y range
+  la récolte (en gardant 64 graines de chaque sorte pour resemer), la casse, la reprend, et continue.
+- **Écran de réglages** (Cloth Config) : `/moisson reglages`, ou le bouton de Mod Menu (que Lunar cache).
+- **Journal des sessions** (`moisson/sessions.jsonl`) et **état pour le widget de barre**
+  [Moisson Glass](https://github.com/PIWI10/piwi.moisson-glass) (`$XDG_RUNTIME_DIR/moisson/etat.json`).
+- **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, cadence par heure, semis, shulkers,
+  buissons cueillis, butin.
 - Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
 
 ![La grande ferme du test en jeu (15 × 15, rigole d'eau au milieu) en cours de récolte](docs/captures/grande-ferme-26.1.2.png)
+
+## Humanisation
+
+Ce qu'un administrateur ou un anti-triche peut observer, rendu plus humain :
+
+| Avant | Maintenant |
+|---|---|
+| clic construit à la main, sur le centre exact du bloc, dans le même tick que la rotation | la caméra va sur un **point au hasard** de la plante (loin des bords), puis le clic part **un tick plus tard** (le serveur a reçu l'orientation), **là où le rayon des yeux touche vraiment** ; si le rayon touche autre chose (une plante devant, le tronc), il essaie un autre point, puis il change de place, **jamais de clic à l'aveugle** |
+| caméra à vitesse fixe | geste qui **ralentit en arrivant**, un peu différent à chaque fois ; jamais plus de 25° par tick (mesuré dans le test en jeu) |
+| délais tirés uniformément | délais **en cloche** entre deux gestes, petites hésitations de temps en temps, **jamais de pause** |
+| la plante la plus proche, même derrière lui | il **suit la rangée** : ce qui est devant passe avant ce qui est derrière |
+| marche de case en case, regard fixé à 30° vers le bas | **chemin lissé en ligne droite** (le corps entier passe), arrêt à une distance qui varie, **regard qui change** de temps en temps |
+| retour pile sur le bloc de départ, immobile | retour **près** du départ, et **caméra vivante** pendant l'attente (comme Hameçon, ±0,75°) |
+| cacao visé à travers le tronc | il se place **du bon côté** du tronc |
+
+Ça réduit la signature, ça ne rend pas le mod invisible : un joueur qui récolte pendant des heures
+reste repérable.
 
 ## Installation
 
@@ -71,12 +97,30 @@ Commandes (côté client, le serveur ne les voit pas) :
 | Commande | Effet |
 |---|---|
 | `/moisson` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
+| `/moisson reglages` | écran de réglages (Cloth Config) |
 | `/moisson rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
 | `/moisson hud [on\|off]` | afficher ou masquer le panneau |
 | `/moisson perf` | ce que coûte le mod, en ms par tick et par image |
 
 Pour faire tourner la ferme en arrière-plan : **F3 + P** en jeu, sinon le jeu se met en pause dès qu'il
 perd le focus.
+
+## Widget de barre (Omarchy)
+
+[Moisson Glass](https://github.com/PIWI10/piwi.moisson-glass) affiche la ferme dans la barre, sans
+ouvrir le jeu, à partir de l'état que le mod écrit chaque seconde
+(`$XDG_RUNTIME_DIR/moisson/etat.json`) :
+- **la pastille** : un épi, le nombre de récoltes et la cadence ; verte au champ, ambre à l'arrêt, grise
+  si le jeu est figé ;
+- **la carte, au clic** : anneau des semis, tuiles, activité des 30 dernières minutes, récolte.
+
+![Pastille](docs/captures/widget-pastille.png)
+
+![Carte du widget](docs/captures/widget-carte.png)
+
+Chaque session est aussi ajoutée au journal `moisson/sessions.jsonl`, dans le dossier du jeu
+(`~/.minecraft` avec Lunar) : dates, serveur, récoltes, semis, refus, cadence, raison de l'arrêt et
+récolte par objet.
 
 ## Réglages
 
@@ -91,8 +135,11 @@ seul quand tu l'enregistres.
 | `poudreDOs` | non | poudre d'os sur les plantes qui poussent |
 | `ramasser` | oui | aller chercher ce qui tombe |
 | `meilleurOutil` | oui | hache ou épée de la barre rapide pour les fruits et le bambou |
-| `delaiMin`, `delaiMax` | 2, 5 | ticks entre deux gestes, tirés au hasard |
-| `vitesseRegard` | 25 | vitesse maximale de la caméra, en degrés par tick |
+| `delaiMin`, `delaiMax` | 2, 6 | ticks entre deux gestes, tirés en cloche |
+| `cameraVivante`, `amplitudeCamera` | oui, 0,75 | petits mouvements de caméra quand il attend la repousse |
+| `remplirShulkers` | oui | ranger la récolte dans une shulker de l'inventaire quand il est plein |
+| `grainesGardees` | 64 | graines gardées sur soi par sorte (le surplus va dans la shulker) |
+| `vitesseRegard` | 25 | vitesse maximale de la caméra, en degrés par tick (elle ralentit en arrivant) |
 | `portee` | 4.0 | distance de travail (Minecraft permet 4,5) |
 | `arreterQuandFini` | non | s'arrêter quand tout est récolté au lieu d'attendre la repousse |
 | `retourAuDepart` | oui | revenir au point d'activation quand il n'y a rien à faire |
@@ -115,20 +162,27 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
 
 ## Tests
 
-- **26 tests JUnit** sur la logique pure (sans Minecraft) :
+- **44 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
   - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
     terre labourée, plusieurs buts, 400 champs tirés au hasard ;
   - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
-    10 000 cas), la caméra, les arrêts de sécurité.
+    10 000 cas), la caméra, les arrêts de sécurité ;
+  - l'humanisation : visée qui ralentit et ne dépasse jamais la vitesse, gestes différents, points de
+    visée jamais répétés, rythme en cloche sans pause, caméra vivante bornée, rangée suivie, cacao du bon
+    côté, chemin lissé qui ne coupe pas l'eau ;
+  - le rangement en shulker (machine à états, échecs : terrain protégé, coffre qui ne s'ouvre pas,
+    shulker jamais ramassée) ;
+  - les traductions : mêmes clés et paramètres en français et en anglais, aucune clé oubliée.
 - **Test en jeu** : un vrai client avec Moisson se connecte à un serveur dédié **sans aucun mod**.
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 17 scénarios :
+  - 20 scénarios, joués avec les gestes humains par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
-       (moyenne < 1 ms par tick, aucun tick à plus de 50 ms) ;
+       (moyenne < 1 ms par tick, aucun tick à plus de 50 ms) et de la caméra à chaque tick (jamais plus
+       de 25° d'un coup, regard qui varie) ;
     3. rangée de 100 blés le long d'une rigole, rayon 50, filmable (`MOISSON_VIDEO=1`) : 100 récoltes,
        100 semis, tout ramassé en 1 min 57 de jeu, 0,18 ms par tick ;
     4. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
@@ -143,8 +197,12 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
     13. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
     14. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
     15. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    16. inventaire plein : arrêt INVENTAIRE ;
-    17. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+    16. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
+        terre ni oubliée dans le monde ;
+    17. journal des sessions et état pour le widget ;
+    18. écran de réglages par `/moisson reglages` et par Mod Menu ;
+    19. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    20. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)

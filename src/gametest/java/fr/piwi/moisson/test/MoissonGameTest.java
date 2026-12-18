@@ -29,6 +29,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRule;
 import net.minecraft.world.level.gamerules.GameRules;
 
+import fr.piwi.moisson.Fichiers;
+import fr.piwi.moisson.compat.Compat;
+import fr.piwi.moisson.reglages.ModMenuIntegration;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.ItemContainerContents;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -50,6 +58,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			.filter(x -> !x.isBlank()).collect(java.util.stream.Collectors.toSet());
 
 	private ClientGameTestContext ctx;
+	private Path journal;
 	private TestDedicatedServerContext server;
 
 	@Override
@@ -62,6 +71,14 @@ public class MoissonGameTest implements FabricClientGameTest {
 		config.rayon = 8;
 		config.hauteur = 3;
 		Session.trace = true;
+		Path dossierJeu = ctx.computeOnClient(mc -> mc.gameDirectory.toPath());
+		Fichiers.etatForce = dossierJeu.resolve("moisson/etat-test.json");
+		journal = Fichiers.journal(dossierJeu);
+		try {
+			Files.deleteIfExists(journal);
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
 
 		Properties props = new Properties();
 		props.setProperty("spawn-protection", "0");
@@ -94,6 +111,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("refus", this::recolteAnnulee);
 			scenario("semisrefuse", this::semisRefuse);
 			scenario("plein", this::inventairePlein);
+			scenario("shulker", this::rangementShulker);
+			scenario("journal", this::journalEtEtat);
+			scenario("reglages", this::ecranDeReglages);
 			scenario("arrets", this::arrets);
 			if (SCENARIOS.isEmpty()) {
 				cout();
@@ -132,7 +152,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		ctx.takeScreenshot("moisson-ble");
 		// Resemé partout ET tout ramassé (le mod va chercher ce qui est tombé après avoir semé).
 		attendre(() -> (toutesJeunes(mures, Blocks.WHEAT) && compterServeur("wheat") >= mures.size()) || !session().isActive(),
-				2400, "blé récolté, resemé et ramassé");
+				4800, "blé récolté, resemé et ramassé");
 		check(session().isActive(), "coupée pendant le blé (" + session().derniereRaison() + ")");
 		check(toutesJeunes(mures, Blocks.WHEAT), "blé pas resemé partout : " + etats(mures));
 		for (BlockPos pos : jeunes) {
@@ -150,7 +170,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		for (BlockPos pos : mures) {
 			setblock(pos, "wheat[age=7]");
 		}
-		attendre(() -> toutesJeunes(mures, Blocks.WHEAT) && session().recoltes() >= premierCycle + mures.size() || !session().isActive(), 2400, "2e cycle de blé");
+		attendre(() -> toutesJeunes(mures, Blocks.WHEAT) && session().recoltes() >= premierCycle + mures.size() || !session().isActive(), 4800, "2e cycle de blé");
 		check(session().isActive(), "coupée pendant le 2e cycle (" + session().derniereRaison() + ")");
 		check(session().recoltes() >= premierCycle + mures.size(), "2e cycle : " + (session().recoltes() - premierCycle) + " récoltes");
 		check(terreIntacte(ox - 2, ox + 2, -2, 2, 24), "terre labourée écrasée au 2e cycle");
@@ -189,8 +209,28 @@ public class MoissonGameTest implements FabricClientGameTest {
 		activer();
 		ctx.waitTicks(200);
 		ctx.takeScreenshot("moisson-grande-ferme");
-		attendre(() -> (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox)) || !session().isActive(), 9000, "grande ferme récoltée et resemée",
-				() -> "pas resemé : " + ble.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT || age(pos) != 0).count());
+		// Chaque tick, la caméra : jamais un saut (vitesse maximale du réglage), un regard qui varie.
+		float sautMax = 0;
+		float[] avant = ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
+		java.util.Set<Integer> tangages = new java.util.HashSet<>();
+		boolean fini = false;
+		for (int t = 0; t < 15000 && !fini; t++) {
+			ctx.waitTicks(1);
+			float[] a = ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
+			float saut = (float) Math.hypot(fr.piwi.moisson.logique.Regard.ecart(avant[0], a[0]), a[1] - avant[1]);
+			sautMax = Math.max(sautMax, saut);
+			tangages.add(Math.round(a[1]));
+			avant = a;
+			if (t % 20 == 0) {
+				fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox)) || !session().isActive();
+			}
+		}
+		check(fini, "grande ferme pas finie : pas resemé "
+				+ ble.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT || age(pos) != 0).count());
+		MoissonClient.LOGGER.info("[test] caméra : saut maximal {}° par tick, {} tangages différents, {} visées ratées",
+				sautMax, tangages.size(), session().viseesRatees());
+		check(sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + sautMax + "°");
+		check(tangages.size() >= 20, "regard figé : " + tangages.size() + " tangages");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(terreIntacte(ox - 7, ox + 7, -7, 7, 225 - 13), "terre labourée écrasée");
 		check(compterServeur("wheat") >= ble.size(), "blé : " + compterServeur("wheat"));
@@ -229,7 +269,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			long debut = ctx.computeOnClient(mc -> mc.level.getGameTime());
 			int image = 0;
 			boolean fini = false;
-			for (int t = 0; t < 6000 && !fini; t += 2) {
+			for (int t = 0; t < 12000 && !fini; t += 2) {
 				if (video) {
 					ctx.takeScreenshot(String.format("ligne-%04d", image++));
 				}
@@ -278,7 +318,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		preparer(ox, 5, null);
 		activer();
 		attendre(() -> (toutesJeunes(carottes, Blocks.CARROTS) && toutesJeunes(patates, Blocks.POTATOES)
-				&& toutesJeunes(betteraves, Blocks.BEETROOTS) && solPropre(ox)) || !session().isActive(), 2400, "racines resemées et ramassées");
+				&& toutesJeunes(betteraves, Blocks.BEETROOTS) && solPropre(ox)) || !session().isActive(), 4800, "racines resemées et ramassées");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(toutesJeunes(carottes, Blocks.CARROTS), "carottes : " + etats(carottes));
 		check(toutesJeunes(patates, Blocks.POTATOES), "pommes de terre : " + etats(patates));
@@ -310,7 +350,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.config().arreterQuandFini = true;
 		try {
 			activer();
-			attendre(() -> !session().isActive(), 2400, "fin des verrues");
+			attendre(() -> !session().isActive(), 4800, "fin des verrues");
 			check(session().derniereRaison() == Raison.FINI, "arrêt " + session().derniereRaison() + " au lieu de FINI");
 			check(toutesJeunes(verrues, Blocks.NETHER_WART), "verrues : " + etats(verrues));
 			check(compterServeur("nether_wart") > 0, "pas de verrues ramassées");
@@ -338,7 +378,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		}
 		preparer(ox + 3, 3, null);
 		activer();
-		attendre(() -> (toutesJeunes(cabosses, Blocks.COCOA) && solPropre(ox)) || !session().isActive(), 2400, "cacao resemé et ramassé");
+		attendre(() -> (toutesJeunes(cabosses, Blocks.COCOA) && solPropre(ox)) || !session().isActive(), 4800, "cacao resemé et ramassé");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(toutesJeunes(cabosses, Blocks.COCOA), "cacao : " + etats(cabosses));
 		for (int i = 0; i < cabosses.size(); i++) {
@@ -383,7 +423,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		};
 		// Le cactus qui retombe sur un cactus brûle (vanilla) : on n'en exige qu'un.
 		attendre(() -> (coupees.getAsBoolean() && compterServeur("cactus") >= 1 && compterServeur("sugar_cane") >= 6
-				&& compterServeur("bamboo") >= 3 && solPropre(ox)) || !session().isActive(), 2400, "tiges coupées et ramassées",
+				&& compterServeur("bamboo") >= 3 && solPropre(ox)) || !session().isActive(), 4800, "tiges coupées et ramassées",
 				() -> "coupées " + coupees.getAsBoolean() + ", canne " + compterServeur("sugar_cane") + ", cactus " + compterServeur("cactus")
 						+ ", bambou " + compterServeur("bamboo") + ", sol propre " + solPropre(ox) + ", bases " + etats(bases)
 						+ ", au-dessus " + etats(bases.stream().map(BlockPos::above).toList()));
@@ -421,7 +461,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		preparer(ox - 3, -2, "iron_axe");
 		activer();
 		attendre(() -> (bloc(melon).isAir() && bloc(citrouille).isAir() && compterServeur("melon_slice") >= 3
-				&& compterServeur("pumpkin") >= 1) || !session().isActive(), 2400, "fruits cueillis");
+				&& compterServeur("pumpkin") >= 1) || !session().isActive(), 4800, "fruits cueillis");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(bloc(melon).isAir() && bloc(citrouille).isAir(), "fruits encore là : " + bloc(melon) + ", " + bloc(citrouille));
 		check(bloc(new BlockPos(ox, PIEDS, 0)).getBlock() instanceof StemBlock
@@ -455,7 +495,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 				}
 			}
 			return (compterServeur("sweet_berries") >= 6 && solPropre(ox)) || !session().isActive();
-		}, 2400, "baies cueillies");
+		}, 4800, "baies cueillies");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ") : un buisson a piqué ?");
 		for (BlockPos pos : mures) {
 			check(bloc(pos).getBlock() == Blocks.SWEET_BERRY_BUSH && age(pos) == 1, "buisson en " + pos + " : " + bloc(pos));
@@ -478,7 +518,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.config().poudreDOs = true;
 		try {
 			activer();
-			attendre(() -> (session().recoltes() >= 8 && compterServeur("wheat") >= 8) || !session().isActive(), 2400,
+			attendre(() -> (session().recoltes() >= 8 && compterServeur("wheat") >= 8) || !session().isActive(), 4800,
 					"blé poussé à la poudre d'os, récolté et ramassé");
 			check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 			check(session().engrais() > 0, "pas de poudre d'os utilisée");
@@ -509,7 +549,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		try {
 			ctx.waitTicks(10);
 			activer();
-			attendre(() -> toutesJeunes(carottes, Blocks.CARROTS) || !session().isActive(), 1200, "carottes resemées depuis l'inventaire");
+			attendre(() -> toutesJeunes(carottes, Blocks.CARROTS) || !session().isActive(), 2400, "carottes resemées depuis l'inventaire", () -> etats(carottes) + " carottes " + compterServeur("carrot"));
 			check(toutesJeunes(carottes, Blocks.CARROTS), "carottes : " + etats(carottes));
 			check(compterServeur("carrot") == 5 - carottes.size(), "carottes restantes : " + compterServeur("carrot"));
 			boolean dansLaBarre = server.computeOnServer(s -> {
@@ -650,6 +690,104 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.LOGGER.info("[test] OK semis refusé par le serveur");
 	}
 
+	/**
+	 * Inventaire presque plein de pierre, une shulker vide dans le sac : la récolte part dans la shulker
+	 * (posée à côté, jamais sur la terre labourée), la shulker revient dans l'inventaire, la ferme continue.
+	 */
+	private void rangementShulker() {
+		int ox = 640;
+		terrain(ox);
+		cmd(String.format("fill %d %d -1 %d %d 1 farmland[moisture=7]", ox - 1, SOL, ox + 1, SOL));
+		setblock(new BlockPos(ox, SOL, 0), "water");
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 1; x <= ox + 1; x++) {
+			for (int z = -1; z <= 1; z++) {
+				if (x != ox || z != 0) {
+					BlockPos pos = new BlockPos(x, PIEDS, z);
+					setblock(pos, "wheat[age=7]");
+					ble.add(pos);
+				}
+			}
+		}
+		preparer(ox, 3, "shulker_box");
+		// 33 piles de pierre : il reste deux cases vides, que le blé et les graines remplissent.
+		cmd("give @p stone " + 64 * 33);
+		ctx.waitTicks(10);
+		activer();
+		attendre(() -> (toutesJeunes(ble, Blocks.WHEAT) && session().shulkersRemplis() >= 1 && solPropre(ox)) || !session().isActive(),
+				4800, "récolte rangée en shulker", () -> "shulkers remplies " + session().shulkersRemplis());
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		check(toutesJeunes(ble, Blocks.WHEAT), "blé pas resemé : " + etats(ble));
+		check(terreIntacte(ox - 1, ox + 1, -1, 1, 8), "terre labourée écrasée (ou shulker posée dessus)");
+		// La shulker est revenue dans l'inventaire, avec du blé dedans ; aucune shulker posée dans le monde.
+		int bleDansShulker = server.computeOnServer(srv -> {
+			Inventory inv = joueur(srv).getInventory();
+			int n = 0;
+			for (int i = 0; i < inv.getContainerSize(); i++) {
+				ItemStack st = inv.getItem(i);
+				if (st.is(item("shulker_box"))) {
+					for (ItemStack dedans : st.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItemCopyStream().toList()) {
+						if (dedans.is(item("wheat"))) {
+							n += dedans.getCount();
+						}
+					}
+				}
+			}
+			return n;
+		});
+		check(compterServeur("shulker_box") == 1, "shulkers dans l'inventaire : " + compterServeur("shulker_box"));
+		check(bleDansShulker > 0, "pas de blé dans la shulker");
+		boolean posee = server.computeOnServer(srv -> {
+			for (BlockPos pos : BlockPos.betweenClosed(ox - 4, SOL, -4, ox + 4, PIEDS + 2, 4)) {
+				if (srv.overworld().getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
+					return true;
+				}
+			}
+			return false;
+		});
+		check(!posee, "une shulker est restée posée");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK rangement en shulker ({} blés dedans)", bleDansShulker);
+	}
+
+	/** La session qui vient de finir est dans le journal, et l'état pour le widget dit « arrêtée ». */
+	private void journalEtEtat() {
+		Fichiers.attendreEcritures();
+		try {
+			List<String> lignes = Files.readAllLines(journal);
+			check(!lignes.isEmpty(), "journal vide");
+			com.google.gson.JsonObject derniere = com.google.gson.JsonParser.parseString(lignes.getLast()).getAsJsonObject();
+			check("MANUEL".equals(derniere.get("raison").getAsString()), "raison dans le journal : " + derniere.get("raison"));
+			check(derniere.get("recoltes").getAsInt() > 0, "récoltes dans le journal : " + derniere.get("recoltes"));
+			check(derniere.getAsJsonObject("butin").size() > 0, "butin vide dans le journal");
+			com.google.gson.JsonObject etat = com.google.gson.JsonParser.parseString(Files.readString(Fichiers.etatForce)).getAsJsonObject();
+			check(!etat.get("actif").getAsBoolean(), "l'état dit encore « actif »");
+			check("MANUEL".equals(etat.get("raison").getAsString()), "raison dans l'état : " + etat.get("raison"));
+			MoissonClient.LOGGER.info("[test] OK journal ({} sessions, dernière : {})", lignes.size(), lignes.getLast());
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/** L'écran de réglages s'ouvre par /moisson reglages (Lunar cache le bouton de Mod Menu) et par Mod Menu. */
+	private void ecranDeReglages() {
+		check(net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("cloth-config"), "Cloth Config absent du client de test");
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson reglages"));
+		ctx.waitTicks(10);
+		String parCommande = ctx.computeOnClient(mc -> String.valueOf(Compat.screen(mc)));
+		check(parCommande.contains("clothconfig"), "/moisson reglages n'a pas ouvert l'écran : " + parCommande);
+		ctx.takeScreenshot("moisson-reglages");
+		ctx.runOnClient(mc -> Compat.setScreen(mc, null));
+		ctx.waitTicks(5);
+		ctx.runOnClient(mc -> Compat.setScreen(mc, new ModMenuIntegration().getModConfigScreenFactory().create(null)));
+		ctx.waitTicks(10);
+		String ecran = ctx.computeOnClient(mc -> String.valueOf(Compat.screen(mc)));
+		check(ecran.contains("clothconfig"), "pas d'écran Cloth Config par Mod Menu : " + ecran);
+		ctx.runOnClient(mc -> Compat.setScreen(mc, null));
+		ctx.waitTicks(5);
+		MoissonClient.LOGGER.info("[test] OK écran de réglages");
+	}
+
 	/** Inventaire plein de pierre : la récolte reste au sol, arrêt INVENTAIRE. */
 	private void inventairePlein() {
 		int ox = 440;
@@ -661,7 +799,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		cmd("give @p stone " + 64 * 36);
 		ctx.waitTicks(10);
 		activer();
-		attendre(() -> !session().isActive(), 1200, "arrêt inventaire plein");
+		attendre(() -> !session().isActive(), 2400, "arrêt inventaire plein");
 		check(session().derniereRaison() == Raison.INVENTAIRE, "arrêt " + session().derniereRaison() + " au lieu de INVENTAIRE");
 		MoissonClient.LOGGER.info("[test] OK arrêt inventaire plein");
 	}

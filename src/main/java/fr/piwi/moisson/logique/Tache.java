@@ -3,9 +3,14 @@ package fr.piwi.moisson.logique;
 /**
  * Une chose à faire dans la ferme. Pour un bloc, (x, y, z) est son coin (coordonnées entières) ; pour un
  * objet au sol, sa position exacte. {@code cle} distingue deux tâches au même endroit (l'identifiant de
- * l'objet au sol, ou la position du bloc).
+ * l'objet au sol, ou la position du bloc). (nx, nz), si non nul, est le côté d'où il faut agir : le joueur
+ * doit se tenir de ce côté du bloc (une cabosse de cacao se vise depuis l'extérieur, pas à travers le tronc).
  */
-public record Tache(Genre genre, double x, double y, double z, long cle) {
+public record Tache(Genre genre, double x, double y, double z, long cle, int nx, int nz) {
+	public Tache(Genre genre, double x, double y, double z, long cle) {
+		this(genre, x, y, z, cle, 0, 0);
+	}
+
 	/** Dans l'ordre où on les fait quand plusieurs sont à portée. */
 	public enum Genre {
 		/** Semer sur la case qu'on vient de récolter. */
@@ -26,6 +31,11 @@ public record Tache(Genre genre, double x, double y, double z, long cle) {
 
 	public static Tache bloc(Genre genre, int x, int y, int z) {
 		return new Tache(genre, x, y, z, cleBloc(x, y, z));
+	}
+
+	/** Une tâche sur un bloc qu'on doit faire depuis le côté (nx, nz). */
+	public static Tache bloc(Genre genre, int x, int y, int z, int nx, int nz) {
+		return new Tache(genre, x, y, z, cleBloc(x, y, z), nx, nz);
 	}
 
 	public static long cleBloc(int x, int y, int z) {

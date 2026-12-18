@@ -22,6 +22,15 @@ public final class Compat {
 	private Compat() {
 	}
 
+	/** L'écran ouvert, null en jeu. */
+	public static net.minecraft.client.gui.screens.Screen screen(Minecraft mc) {
+		return mc.gui.screen();
+	}
+
+	public static void setScreen(Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+		mc.gui.setScreen(screen);
+	}
+
 	public static boolean screenOpen(Minecraft mc) {
 		return mc.gui.screen() != null;
 	}

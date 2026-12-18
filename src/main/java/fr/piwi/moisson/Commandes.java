@@ -11,7 +11,8 @@ import java.util.Locale;
 
 /**
  * Commandes côté client (le serveur ne les voit pas) :
- * /moisson : bilan ; /moisson rayon N : taille de la zone ; /moisson perf : coût du mod ;
+ * /moisson : bilan ; /moisson reglages : écran de réglages (Lunar ne montre pas le bouton de Mod Menu) ;
+ * /moisson rayon N : taille de la zone ; /moisson perf : coût du mod ;
  * /moisson hud [on|off] : affiche ou masque le panneau. config/moisson.json est relu tout seul.
  */
 final class Commandes {
@@ -22,6 +23,12 @@ final class Commandes {
 		dispatcher.register(ClientCommands.literal("moisson")
 				.executes(Commandes::bilan)
 				.then(ClientCommands.literal("perf").executes(Commandes::perf))
+				.then(ClientCommands.literal("reglages").executes(ctx -> {
+					if (!MoissonClient.demanderReglages()) {
+						ctx.getSource().sendFeedback(Component.translatable("moisson.config.sans_cloth"));
+					}
+					return 1;
+				}))
 				.then(ClientCommands.literal("rayon")
 						.then(ClientCommands.argument("blocs", IntegerArgumentType.integer(2, 64))
 								.executes(ctx -> rayon(ctx, IntegerArgumentType.getInteger(ctx, "blocs")))))

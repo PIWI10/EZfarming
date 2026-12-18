@@ -6,7 +6,10 @@ import fr.piwi.moisson.logique.Garde;
 import fr.piwi.moisson.logique.Planificateur;
 import fr.piwi.moisson.logique.Raison;
 import fr.piwi.moisson.logique.Regard;
+import fr.piwi.moisson.logique.RegardVivant;
+import fr.piwi.moisson.logique.Rythme;
 import fr.piwi.moisson.logique.Tache;
+import fr.piwi.moisson.logique.Visee;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
@@ -26,12 +29,16 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CocoaBlock;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -55,6 +62,8 @@ public final class Session {
 	/** Un semis est vérifié ce nombre de ticks après le clic (le serveur a pu le refuser). */
 	private static final int CONFIRMATION = 30;
 	private static final int ESSAIS_SEMIS = 3;
+	/** Une case à resemer occupée ou impropre pendant ce temps est oubliée. */
+	private static final int OUBLI_SEMIS = 40;
 	/** Sans progrès vers l'étape du chemin : un saut, puis on renonce à cette cible un moment. */
 	private static final int BLOQUE_SAUT = 20;
 	private static final int BLOQUE_ABANDON = 60;
@@ -66,17 +75,51 @@ public final class Session {
 	private static final int APPROCHE_MAX = 60;
 	/** Une plante de nouveau mûre moins de ce délai après sa récolte (sans semis entre deux) : refusée. */
 	private static final int REFUS_DELAI = 60;
+	/** Une cible que le rayon ne touche pas après ce nombre de points essayés : on va ailleurs un moment. */
+	private static final int ESSAIS_VISEE = 3;
+	private static final int IGNORE_VISEE = 100;
+	/** Arrivé sans rien pouvoir faire pendant ce temps : on change de place. */
+	private static final int SUR_PLACE_MAX = 40;
+	private int ticksSurPlace;
 	private static final int REFUS_MAX = 3;
 	/** Une case refusée REFUS_MAX fois est laissée 5 minutes. */
 	private static final int REFUS_IGNORE = 6000;
-	/** Viser : écart en degrés en dessous duquel on agit. */
-	private static final float VISE = 2.0f;
 
 	/** Pour les tests en jeu : chaque geste dans le journal. */
 	public static boolean trace;
 
 	private final Random random = new Random();
 	private final Garde.Etat garde = new Garde.Etat();
+	/** La main sur la souris : visée qui ralentit en arrivant, un peu différente à chaque geste. */
+	private final Visee geste = new Visee(random);
+	private final Rythme rythme = new Rythme(random);
+	private final Rangement rangement = new Rangement(this);
+	/** Un rangement a raté : pas d'autre essai pendant cette session (on ne pose pas dix shulkers). */
+	private boolean rangementHS;
+	/** Les graines (on en garde sur soi pour resemer ; le surplus va dans la shulker). */
+	private static final java.util.Set<Item> GRAINES = java.util.Set.of(Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO,
+			Items.BEETROOT_SEEDS, Items.NETHER_WART, Items.COCOA_BEANS);
+	/** La caméra quand on attend la repousse. */
+	private final RegardVivant vivant = new RegardVivant(random);
+	/** La tête pendant la marche : tourne vers la prochaine étape sans à-coup. */
+	private final Visee tete = new Visee(random);
+	/** Distance à laquelle on considère l'étape atteinte, tirée à chaque étape. */
+	private double seuilEtape = 0.3;
+	private boolean vivantAncre;
+	/** Le point visé sur la cible en cours (au hasard sur la plante, jamais deux fois le même). */
+	private Vec3 pointVise;
+	/** Tick où la caméra est arrivée sur le point ; on agit au tick suivant (le serveur a l'orientation). */
+	private long arriveA = -1;
+	private int essaisVisee;
+	/** Visées où le rayon tombait sur autre chose que la cible (on a changé de point ou de place). */
+	private int viseesRatees;
+	/** Pour une cible : les cases (pieds) d'où le rayon touchait autre chose ; on ira la viser d'ailleurs. */
+	private final Map<Long, java.util.Set<Long>> masquees = new HashMap<>();
+	/** Le tangage de la marche (on regarde le champ devant soi, plus ou moins bas), qui change de temps en temps. */
+	private float tangageMarche = 28f;
+	private long changerTangageA;
+	/** La case d'arrivée du retour au départ, tirée près du point d'activation. */
+	private BlockPos retour;
 
 	private boolean active;
 	private Raison derniereRaison;
@@ -134,6 +177,9 @@ public final class Session {
 	private int cueillies;
 	private int engrais;
 	private final Map<Item, Integer> butin = new LinkedHashMap<>();
+	private long debutMs;
+	private String serveur = "?";
+	int shulkersRemplis;
 	private final Map<Item, Integer> inventairePrecedent = new HashMap<>();
 
 	/** Une case récoltée à resemer. {@code verifierA} = 0 tant que le clic n'est pas fait. */
@@ -143,6 +189,8 @@ public final class Session {
 		final Item graine;
 		int essais;
 		long verifierA;
+		/** Depuis quand la case est occupée (ou la terre impropre) ; -1 si elle est libre. */
+		long empecheDepuis = -1;
 
 		Semis(BlockPos pos, BlockState jeune, Item graine) {
 			this.pos = pos;
@@ -183,6 +231,10 @@ public final class Session {
 
 	public int aResemer() {
 		return aSemer.size();
+	}
+
+	public int viseesRatees() {
+		return viseesRatees;
 	}
 
 	public int recoltesRefusees() {
@@ -242,14 +294,24 @@ public final class Session {
 		approche = null;
 		ticksPlein = 0;
 		ticksSansGraines = 0;
-		recoltes = replantees = nonConfirmees = cueillies = engrais = recoltesRefusees = 0;
+		recoltes = replantees = nonConfirmees = cueillies = engrais = recoltesRefusees = viseesRatees = 0;
+		pointVise = null;
+		arriveA = -1;
+		vivantAncre = false;
+		retour = null;
+		rangementHS = false;
+		masquees.clear();
 		recentes.clear();
 		butin.clear();
 		inventairePrecedent.clear();
+		debutMs = System.currentTimeMillis();
+		serveur = serveur(mc);
+		shulkersRemplis = 0;
 		compterInventaire(p, inventairePrecedent);
 		scanner(p);
 		p.sendOverlayMessage(Component.translatable("moisson.on", c.rayon * 2 + 1, c.rayon * 2 + 1, taches.size()));
 		MoissonClient.LOGGER.info("Ferme auto activée en {} (zone {}x{}, {} cibles)", origine, c.rayon * 2 + 1, c.rayon * 2 + 1, taches.size());
+		ecrireEtat(mc, null);
 	}
 
 	void arreter(Minecraft mc, Raison raison) {
@@ -265,11 +327,14 @@ public final class Session {
 		}
 		casse = null;
 		approche = null;
+		rangement.interrompre(mc, p);
 		if (p != null && restoreSlot >= 0) {
 			p.getInventory().setSelectedSlot(restoreSlot);
 		}
 		restoreSlot = -1;
 		etat = "";
+		ecrireEtat(mc, raison);
+		ecrireJournal(mc, raison);
 		MoissonClient.LOGGER.info("(moisson) Ferme auto arrêtée ({}) : {} récoltes, {} replantées, {} non confirmées",
 				raison, recoltes, replantees, nonConfirmees);
 		if (p != null) {
@@ -290,6 +355,70 @@ public final class Session {
 		}
 	}
 
+	private boolean masqueeDepuis(Tache t, long casePieds) {
+		java.util.Set<Long> cases = masquees.get(cleIgnore(t));
+		return cases != null && cases.contains(casePieds);
+	}
+
+	/** Ce qui est entré dans l'inventaire pendant la session (la récolte), shulkers exclues. */
+	private java.util.Set<Item> recolte() {
+		return butin.keySet();
+	}
+
+	/** Les cases qu'on doit encore resemer (on n'y pose pas de shulker). */
+	java.util.Set<BlockPos> casesASemer() {
+		java.util.Set<BlockPos> cases = new java.util.HashSet<>();
+		for (Semis semis : aSemer.values()) {
+			cases.add(semis.pos);
+		}
+		return cases;
+	}
+
+	Visee geste() {
+		return geste;
+	}
+
+	void viseeRatee() {
+		viseesRatees++;
+	}
+
+	/** La pioche pour la shulker, la hache pour un melon… si la barre rapide en a une. */
+	void outilPour(LocalPlayer p, BlockState s) {
+		meilleurOutil(p, s);
+	}
+
+	public int shulkersRemplis() {
+		return shulkersRemplis;
+	}
+
+	/** Récoltes (et cueillettes) par heure depuis l'activation (0 la première minute). */
+	public long parHeure() {
+		return Rapport.parHeure(recoltes + cueillies, System.currentTimeMillis() - debutMs);
+	}
+
+	private void ecrireEtat(Minecraft mc, Raison raison) {
+		Fichiers.ecrireEtat(Fichiers.etat(mc.gameDirectory.toPath()), new Rapport.Etat(1, active, System.currentTimeMillis(), debutMs,
+				serveur, etat, recoltes, replantees, aSemer.size(), nonConfirmees, recoltesRefusees, cueillies, engrais, parHeure(),
+				Rapport.raison(raison), raison == null ? null : Component.translatable(raison.cle(), recoltes, replantees).getString(),
+				shulkersRemplis, Rapport.butinLisible(butin)));
+	}
+
+	private void ecrireJournal(Minecraft mc, Raison raison) {
+		long fin = System.currentTimeMillis();
+		Fichiers.ajouterAuJournal(Fichiers.journal(mc.gameDirectory.toPath()), new Rapport.Session(
+				Rapport.date(debutMs), Rapport.date(fin), (fin - debutMs) / 1000, serveur,
+				net.minecraft.SharedConstants.getCurrentVersion().name(), MoissonClient.VERSION,
+				recoltes, replantees, nonConfirmees, recoltesRefusees, cueillies, engrais, parHeure(),
+				Rapport.raison(raison), shulkersRemplis, Rapport.butinParId(butin)));
+	}
+
+	private static String serveur(Minecraft mc) {
+		if (mc.getCurrentServer() != null) {
+			return mc.getCurrentServer().ip;
+		}
+		return mc.hasSingleplayerServer() ? "solo" : "?";
+	}
+
 	/** Le jeu se ferme : on relâche tout. */
 	void fermetureDuJeu(Minecraft mc) {
 		arreter(mc, Raison.DECONNEXION);
@@ -307,9 +436,32 @@ public final class Session {
 			return;
 		}
 		tick++;
+		if (tick % 20 == 0) {
+			ecrireEtat(mc, null);
+		}
 		Raison raison = surveiller(p, mc.level);
+		if (raison == Raison.DEGATS && trace) {
+			MoissonClient.LOGGER.info("(moisson) dégâts en {} ({}), état {}, source {}, marche {}, approche {}", p.position(),
+					monde.getBlockState(pieds(p)), etat, p.getLastDamageSource(), marche, approche);
+		}
 		if (raison != null) {
 			arreter(mc, raison);
+			return;
+		}
+		if (rangement.enCours()) {
+			etat = "range";
+			lacher(mc);
+			fr.piwi.moisson.logique.Dechargement fini = rangement.tick(mc, p, recolte(), GRAINES, MoissonClient.config().grainesGardees);
+			if (fini != null) {
+				if (fini.reussi()) {
+					shulkersRemplis++;
+					MoissonClient.LOGGER.info("(moisson) Récolte rangée dans une shulker ({} en tout)", shulkersRemplis);
+				} else {
+					rangementHS = true;
+					MoissonClient.LOGGER.info("(moisson) Rangement en shulker raté (étape {}, échec à {})", fini.etape(), fini.echecA());
+				}
+				suivreButin(p);
+			}
 			return;
 		}
 		if (Compat.screenOpen(mc)) {
@@ -328,6 +480,19 @@ public final class Session {
 			continuerCasse(mc, p);
 			return;
 		}
+		// Plus une case vide : la récolte part dans une shulker (entre deux gestes, comme on le ferait).
+		// Seulement quand quelque chose est par terre et ne rentre plus : un joueur ne vide pas son sac pour rien.
+		if (visee == null && c.remplirShulkers && !rangementHS && p.getInventory().getFreeSlot() < 0
+				&& taches.stream().anyMatch(t -> t.genre() == Tache.Genre.RAMASSER)
+				&& rangement.possible(p, recolte(), GRAINES, c.grainesGardees)) {
+			lacher(mc);
+			chemin = null;
+			approche = null;
+			if (rangement.commencer(p)) {
+				etat = "range";
+				return;
+			}
+		}
 		if (pause > 0) {
 			pause--;
 		}
@@ -339,18 +504,20 @@ public final class Session {
 			}
 			if (visee == null) {
 				Vec3 yeux = p.getEyePosition();
-				visee = Planificateur.aPortee(taches, yeux.x, yeux.y, yeux.z, c.portee, t -> faisable(p, t));
+				long ici = pieds(p).asLong();
+				visee = Planificateur.aPortee(taches, yeux.x, yeux.y, yeux.z, p.getYRot(), c.portee,
+						t -> faisable(p, t) && !masqueeDepuis(t, ici));
+				if (visee != null) {
+					commencerVisee(p, visee);
+				}
 			}
 			if (visee != null) {
 				lacher(mc);
 				chemin = null;
 				approche = null;
+				vivantAncre = false;
 				etat = "vise";
-				if (viser(p, pointVise(visee), c)) {
-					executer(mc, p, visee);
-					visee = null;
-					pause = c.delaiMin + random.nextInt(c.delaiMax - c.delaiMin + 1);
-				}
+				gesteVers(mc, p, c);
 				return;
 			}
 		}
@@ -412,7 +579,14 @@ public final class Session {
 					}
 					Tache t = null;
 					if (Cultures.mure(level, pos, s, f) && !refusee(pos)) {
-						t = Tache.bloc(f == Cultures.Famille.BAIES ? Tache.Genre.CUEILLIR : Tache.Genre.RECOLTER, x, y, z);
+						Tache.Genre g = f == Cultures.Famille.BAIES ? Tache.Genre.CUEILLIR : Tache.Genre.RECOLTER;
+						if (f == Cultures.Famille.CACAO) {
+							// Depuis l'extérieur : le côté opposé au tronc.
+							Direction d = s.getValue(HorizontalDirectionalBlock.FACING).getOpposite();
+							t = Tache.bloc(g, x, y, z, d.getStepX(), d.getStepZ());
+						} else {
+							t = Tache.bloc(g, x, y, z);
+						}
 					} else if (engraisDispo && Cultures.aEngraisser(s)) {
 						t = Tache.bloc(Tache.Genre.ENGRAIS, x, y, z);
 					}
@@ -422,9 +596,10 @@ public final class Session {
 				}
 			}
 		}
-		recentes.values().removeIf(r -> tick - r[0] > 4L * REFUS_DELAI);
+		// Les refus se cumulent sur plusieurs récoltes : on garde la trace 2 minutes.
+		recentes.values().removeIf(r -> tick - r[0] > 2400);
 		for (Semis semis : aSemer.values()) {
-			Tache t = Tache.bloc(Tache.Genre.REPLANTER, semis.pos.getX(), semis.pos.getY(), semis.pos.getZ());
+			Tache t = tacheSemis(semis);
 			if (semis.verifierA == 0 && !ignoree(t)) {
 				taches.add(t);
 			}
@@ -447,11 +622,17 @@ public final class Session {
 	private boolean refusee(BlockPos pos) {
 		long cle = pos.asLong();
 		long[] r = recentes.get(cle);
-		if (r == null || tick - r[0] > REFUS_DELAI) {
+		// r = {tick de la récolte, refus vus, déjà compté pour cette récolte}
+		if (r == null || r[2] == 1 || tick - r[0] > REFUS_DELAI) {
 			return false;
 		}
+		// Trop tôt pour juger : le client ne voit le buisson cueilli (ou la plante cassée) qu'une fois la
+		// réponse du serveur arrivée. On n'y touche pas en attendant (sinon on recasserait sans compter).
+		if (tick - r[0] < 10) {
+			return true;
+		}
 		r[1]++;
-		r[0] = Long.MAX_VALUE / 2;
+		r[2] = 1;
 		if (r[1] < REFUS_MAX) {
 			MoissonClient.LOGGER.info("(moisson) Récolte annulée par le serveur en {} ({}/{})", pos.toShortString(), r[1], REFUS_MAX);
 			return false;
@@ -465,8 +646,19 @@ public final class Session {
 
 	/** Une récolte (ou cueillette) vient d'être faite ici : on surveille qu'elle n'est pas annulée. */
 	private void noterRecolte(BlockPos pos) {
-		long[] r = recentes.computeIfAbsent(pos.asLong(), k -> new long[2]);
+		long[] r = recentes.computeIfAbsent(pos.asLong(), k -> new long[3]);
 		r[0] = tick;
+		r[2] = 0;
+	}
+
+	/** La tâche de semis de cette case (le cacao se sème depuis l'extérieur du tronc). */
+	private static Tache tacheSemis(Semis semis) {
+		BlockPos pos = semis.pos;
+		if (semis.jeune.getBlock() instanceof CocoaBlock) {
+			Direction d = semis.jeune.getValue(HorizontalDirectionalBlock.FACING).getOpposite();
+			return Tache.bloc(Tache.Genre.REPLANTER, pos.getX(), pos.getY(), pos.getZ(), d.getStepX(), d.getStepZ());
+		}
+		return Tache.bloc(Tache.Genre.REPLANTER, pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	private boolean ignoree(Tache t) {
@@ -509,82 +701,222 @@ public final class Session {
 
 	// ------------------------------------------------------------------ gestes
 
-	/** Le point qu'on regarde pour faire la tâche : la face du support pour semer, sinon le milieu du bloc. */
-	private Vec3 pointVise(Tache t) {
+	/** Une nouvelle cible : un point au hasard dessus, une autre « main », l'outil choisi tout de suite. */
+	private void commencerVisee(LocalPlayer p, Tache t) {
+		geste.nouveauGeste();
+		pointVise = pointVisible(p, t);
+		arriveA = -1;
+		essaisVisee = 0;
+		if (pointVise == null) {
+			laisserDIci(p, t);
+			return;
+		}
 		BlockPos pos = new BlockPos(t.bx(), t.by(), t.bz());
-		if (t.genre() == Tache.Genre.REPLANTER) {
-			Semis semis = aSemer.get(pos.asLong());
-			if (semis != null) {
-				return pointDeFace(Cultures.support(pos, semis.jeune), Cultures.faceSupport(semis.jeune));
+		if (t.genre() == Tache.Genre.RECOLTER && MoissonClient.config().meilleurOutil) {
+			BlockState s = monde.getBlockState(pos);
+			Cultures.Famille f = Cultures.famille(s);
+			if (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE) {
+				meilleurOutil(p, s);
 			}
 		}
-		VoxelShape forme = monde.getBlockState(pos).getShape(monde, pos);
-		if (!forme.isEmpty()) {
-			return forme.bounds().getCenter().add(pos.getX(), pos.getY(), pos.getZ());
+	}
+
+	/**
+	 * Le geste vers la cible visée : la main d'abord (graine, poudre d'os), la caméra qui y va, puis au tick
+	 * suivant l'arrivée, le clic là où le rayon des yeux touche vraiment. S'il touche autre chose (une
+	 * plante devant, le tronc), on essaie un autre point, puis on laisse cette cible pour un moment.
+	 */
+	private void gesteVers(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		Tache t = visee;
+		if (t == null || pointVise == null) {
+			visee = null;
+			return;
 		}
-		return Vec3.atCenterOf(pos);
+		InteractionHand main = mainPour(mc, p, t);
+		float[] angles = angles(p, pointVise);
+		if (!Visee.arrive(p.getYRot(), p.getXRot(), angles[0], angles[1])) {
+			float[] r = geste.pas(p.getYRot(), p.getXRot(), angles[0], angles[1], c.vitesseRegard);
+			p.setYRot(r[0]);
+			p.setXRot(r[1]);
+			arriveA = -1;
+			return;
+		}
+		if (main == null) {
+			// La graine arrive dans la barre rapide (échange envoyé) : on attend qu'elle y soit.
+			return;
+		}
+		if (arriveA < 0) {
+			arriveA = tick;
+			return;
+		}
+		BlockHitResult hit = rayon(p);
+		if (!touche(p, hit, t)) {
+			viseesRatees++;
+			if (++essaisVisee >= ESSAIS_VISEE) {
+				if (trace) {
+					MoissonClient.LOGGER.info("(moisson) {} : le rayon touche {} au lieu de la cible, laissée un moment",
+							t.genre(), hit == null ? "rien" : hit.getBlockPos().toShortString());
+				}
+				// D'ici, la cible est masquée : on retient la case, la marche en cherchera une autre.
+				masquees.computeIfAbsent(cleIgnore(t), k -> new java.util.HashSet<>()).add(pieds(p).asLong());
+				ignorees.put(cleIgnore(t), tick + IGNORE_VISEE / 5);
+				taches.remove(t);
+				visee = null;
+				return;
+			}
+			geste.nouveauGeste();
+			pointVise = pointVisible(p, t);
+			arriveA = -1;
+			if (pointVise == null) {
+				laisserDIci(p, t);
+			}
+			return;
+		}
+		executer(mc, p, t, main, hit);
+		visee = null;
+		pause = rythme.delai(c.delaiMin, c.delaiMax);
 	}
 
-	private static Vec3 pointDeFace(BlockPos support, Direction face) {
-		return Vec3.atCenterOf(support).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
+	/**
+	 * Un point de la cible que les yeux voient vraiment d'ici (le rayon y arrive sans toucher autre chose),
+	 * essayé avant de tourner la tête : un joueur ne vise pas ce qu'il ne voit pas. Null s'il n'y en a pas.
+	 */
+	private Vec3 pointVisible(LocalPlayer p, Tache t) {
+		Vec3 yeux = p.getEyePosition();
+		for (int essai = 0; essai < 8; essai++) {
+			Vec3 point = pointAuHasard(t);
+			Vec3 fin = point.add(point.subtract(yeux).normalize().scale(0.3));
+			BlockHitResult hit = monde.clip(new ClipContext(yeux, fin, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+			if (hit.getType() == HitResult.Type.BLOCK && touche(p, hit, t)) {
+				return point;
+			}
+		}
+		return null;
 	}
 
-	/** Un pas de caméra vers le point ; vrai quand on y est. */
-	private boolean viser(LocalPlayer p, Vec3 point, MoissonConfig c) {
+	/** D'ici, la cible est masquée : on retient la case, la marche en cherchera une autre (sans geste inutile). */
+	private void laisserDIci(LocalPlayer p, Tache t) {
+		viseesRatees++;
+		masquees.computeIfAbsent(cleIgnore(t), k -> new java.util.HashSet<>()).add(pieds(p).asLong());
+		ignorees.put(cleIgnore(t), tick + IGNORE_VISEE / 5);
+		taches.remove(t);
+		visee = null;
+		pointVise = null;
+	}
+
+	/** Lacet et tangage pour regarder ce point depuis les yeux. */
+	private static float[] angles(LocalPlayer p, Vec3 point) {
 		Vec3 yeux = p.getEyePosition();
 		double dx = point.x - yeux.x;
 		double dy = point.y - yeux.y;
 		double dz = point.z - yeux.z;
-		float lacet = Regard.lacet(dx, dz);
-		float tangage = Regard.tangage(dx, dy, dz);
-		float pas = c.vitesseRegard * (0.7f + 0.3f * random.nextFloat());
-		p.setYRot(Regard.approcher(p.getYRot(), lacet, pas));
-		p.setXRot(Regard.approcherTangage(p.getXRot(), tangage, pas));
-		return Math.abs(Regard.ecart(p.getYRot(), lacet)) < VISE && Math.abs(p.getXRot() - Math.clamp(tangage, -90f, 90f)) < VISE;
+		return new float[] {Regard.lacet(dx, dz), Regard.tangage(dx, dy, dz)};
 	}
 
-	private void executer(Minecraft mc, LocalPlayer p, Tache t) {
+	/** Ce que le viseur touche vraiment, avec l'orientation actuelle (celle que le serveur connaît). */
+	BlockHitResult rayon(LocalPlayer p) {
+		Vec3 yeux = p.getEyePosition();
+		Vec3 fin = yeux.add(p.getViewVector(1.0f).scale(p.blockInteractionRange() + 0.5));
+		BlockHitResult hit = monde.clip(new ClipContext(yeux, fin, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+		return hit.getType() == HitResult.Type.BLOCK ? hit : null;
+	}
+
+	/** Le rayon touche-t-il ce qu'il faut : la plante, ou pour semer la bonne face du support ? */
+	private boolean touche(LocalPlayer p, BlockHitResult hit, Tache t) {
+		if (hit == null || !p.isWithinBlockInteractionRange(hit.getBlockPos(), 0.0)) {
+			return false;
+		}
+		BlockPos pos = new BlockPos(t.bx(), t.by(), t.bz());
+		if (t.genre() == Tache.Genre.REPLANTER) {
+			Semis semis = aSemer.get(pos.asLong());
+			return semis != null && hit.getBlockPos().equals(Cultures.support(pos, semis.jeune))
+					&& hit.getDirection() == Cultures.faceSupport(semis.jeune);
+		}
+		return hit.getBlockPos().equals(pos);
+	}
+
+	/**
+	 * Un point au hasard sur la cible, loin des bords : dans la forme de la plante, ou pour semer sur la
+	 * face du support (juste sous sa surface, pour que le rayon entre par cette face).
+	 */
+	private Vec3 pointAuHasard(Tache t) {
+		BlockPos pos = new BlockPos(t.bx(), t.by(), t.bz());
+		if (t.genre() == Tache.Genre.REPLANTER) {
+			Semis semis = aSemer.get(pos.asLong());
+			if (semis != null) {
+				BlockPos support = Cultures.support(pos, semis.jeune);
+				Direction face = Cultures.faceSupport(semis.jeune);
+				VoxelShape forme = monde.getBlockState(support).getShape(monde, support);
+				AABB b = forme.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : forme.bounds();
+				double[] q = geste.pointAuHasard(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, 0.2);
+				// Sur la face : la coordonnée de cette face, 5 centièmes à l'intérieur.
+				switch (face.getAxis()) {
+					case X -> q[0] = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? b.maxX - 0.05 : b.minX + 0.05;
+					case Y -> q[1] = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? b.maxY - 0.05 : b.minY + 0.05;
+					case Z -> q[2] = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? b.maxZ - 0.05 : b.minZ + 0.05;
+				}
+				return new Vec3(support.getX() + q[0], support.getY() + q[1], support.getZ() + q[2]);
+			}
+		}
+		VoxelShape forme = monde.getBlockState(pos).getShape(monde, pos);
+		AABB b = forme.isEmpty() ? new AABB(0.2, 0, 0.2, 0.8, 0.8, 0.8) : forme.bounds();
+		double[] q = geste.pointAuHasard(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, 0.2);
+		return new Vec3(pos.getX() + q[0], pos.getY() + q[1], pos.getZ() + q[2]);
+	}
+
+	/**
+	 * La main qui fera le geste, avec ce qu'il faut dedans (pris pendant qu'on vise, comme on fait défiler
+	 * la barre en tournant la tête) ; null tant qu'une graine est en route vers la barre rapide.
+	 */
+	private InteractionHand mainPour(Minecraft mc, LocalPlayer p, Tache t) {
+		return switch (t.genre()) {
+			case REPLANTER -> {
+				Semis semis = aSemer.get(BlockPos.asLong(t.bx(), t.by(), t.bz()));
+				yield semis == null ? InteractionHand.MAIN_HAND : prendre(mc, p, semis.graine);
+			}
+			case ENGRAIS -> prendre(mc, p, Items.BONE_MEAL);
+			case CUEILLIR -> mainSans(p, Items.BONE_MEAL);
+			default -> InteractionHand.MAIN_HAND;
+		};
+	}
+
+	private void executer(Minecraft mc, LocalPlayer p, Tache t, InteractionHand main, BlockHitResult hit) {
 		MultiPlayerGameMode gameMode = mc.gameMode;
 		BlockPos pos = new BlockPos(t.bx(), t.by(), t.bz());
 		taches.remove(t);
 		switch (t.genre()) {
-			case RECOLTER -> commencerCasse(mc, p, pos);
-			case REPLANTER -> semer(mc, p, pos);
+			case RECOLTER -> commencerCasse(mc, p, pos, hit.getDirection());
+			case REPLANTER -> semer(mc, p, pos, main, hit);
 			case CUEILLIR -> {
-				InteractionHand main = mainSans(p, Items.BONE_MEAL);
-				if (cliquer(p, gameMode, main, pos, faceVers(p, pos), Vec3.atCenterOf(pos))) {
+				if (cliquer(p, gameMode, main, hit)) {
 					cueillies++;
+				}
+				if (trace) {
+					MoissonClient.LOGGER.info("(moisson) cueilli en {} depuis {}", pos.toShortString(), p.position());
 				}
 				noterRecolte(pos);
 			}
 			case ENGRAIS -> {
-				InteractionHand main = prendre(mc, p, Items.BONE_MEAL);
-				if (main != null) {
-					// Compté au clic : en 26.1.2 le client ne dit pas « consommé » pour la poudre d'os.
-					cliquer(p, gameMode, main, pos, faceVers(p, pos), Vec3.atCenterOf(pos));
-					engrais++;
-				}
+				// Compté au clic : en 26.1.2 le client ne dit pas « consommé » pour la poudre d'os.
+				cliquer(p, gameMode, main, hit);
+				engrais++;
 			}
 			case RAMASSER -> {
 			}
 		}
 	}
 
-	private void commencerCasse(Minecraft mc, LocalPlayer p, BlockPos pos) {
+	private void commencerCasse(Minecraft mc, LocalPlayer p, BlockPos pos, Direction face) {
 		BlockState s = monde.getBlockState(pos);
 		Cultures.Famille f = Cultures.famille(s);
 		if (f == null) {
 			return;
-		}
-		if (MoissonClient.config().meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
-			meilleurOutil(p, s);
 		}
 		float progres = s.getDestroyProgress(p, monde, pos);
 		if (progres <= 0) {
 			ignorees.put(Tache.cleBloc(pos.getX(), pos.getY(), pos.getZ()), tick + IGNORE_TICKS);
 			return;
 		}
-		Direction face = faceVers(p, pos);
 		casse = pos;
 		faceCasse = face;
 		familleCasse = f;
@@ -615,7 +947,14 @@ public final class Session {
 			casse = null;
 			return;
 		}
-		viser(p, Vec3.atCenterOf(pos), MoissonClient.config());
+		// La main tient la souris sur le bloc, avec un léger tremblé.
+		if (pointVise != null) {
+			float[] a = angles(p, pointVise);
+			float[] r = geste.pas(p.getYRot(), p.getXRot(), a[0] + (random.nextFloat() - 0.5f) * 0.6f,
+					a[1] + (random.nextFloat() - 0.5f) * 0.4f, MoissonClient.config().vitesseRegard);
+			p.setYRot(r[0]);
+			p.setXRot(r[1]);
+		}
 		if (mc.gameMode.continueDestroyBlock(pos, faceCasse)) {
 			Compat.afterMiningTick(monde, p, pos, faceCasse);
 		}
@@ -641,27 +980,19 @@ public final class Session {
 			BlockState jeune = Cultures.jeunePlante(etatCasse);
 			aSemer.put(pos.asLong(), new Semis(pos.immutable(), jeune, Cultures.graine(etatCasse)));
 			// Tout de suite dans la liste : on resème avant de partir plus loin.
-			taches.add(Tache.bloc(Tache.Genre.REPLANTER, pos.getX(), pos.getY(), pos.getZ()));
+			taches.add(tacheSemis(aSemer.get(pos.asLong())));
 		}
 		casse = null;
-		pause = c.delaiMin + random.nextInt(c.delaiMax - c.delaiMin + 1);
+		pause = rythme.delai(c.delaiMin, c.delaiMax);
 	}
 
-	private void semer(Minecraft mc, LocalPlayer p, BlockPos pos) {
+	private void semer(Minecraft mc, LocalPlayer p, BlockPos pos, InteractionHand main, BlockHitResult hit) {
 		Semis semis = aSemer.get(pos.asLong());
 		if (semis == null) {
 			return;
 		}
-		InteractionHand main = prendre(mc, p, semis.graine);
-		if (main == null) {
-			// La graine arrive dans la barre rapide (échange envoyé) : on recommence au prochain geste.
-			taches.add(Tache.bloc(Tache.Genre.REPLANTER, pos.getX(), pos.getY(), pos.getZ()));
-			return;
-		}
 		etat = "sème";
-		BlockPos support = Cultures.support(pos, semis.jeune);
-		Direction face = Cultures.faceSupport(semis.jeune);
-		cliquer(p, mc.gameMode, main, support, face, pointDeFace(support, face));
+		cliquer(p, mc.gameMode, main, hit);
 		if (trace) {
 			MoissonClient.LOGGER.info("(moisson) semé {} en {}", semis.graine, pos.toShortString());
 		}
@@ -671,9 +1002,8 @@ public final class Session {
 		semis.verifierA = tick + CONFIRMATION;
 	}
 
-	/** Un clic droit sur un bloc, comme le jeu le fait (le geste du bras compris). */
-	private boolean cliquer(LocalPlayer p, MultiPlayerGameMode gameMode, InteractionHand main, BlockPos pos, Direction face, Vec3 point) {
-		BlockHitResult cible = new BlockHitResult(point, face, pos, false);
+	/** Un clic droit là où le viseur touche, comme le jeu le fait (le geste du bras compris). */
+	private boolean cliquer(LocalPlayer p, MultiPlayerGameMode gameMode, InteractionHand main, BlockHitResult cible) {
 		ItemStack tenu = p.getItemInHand(main).copy();
 		InteractionResult result = gameMode.useItemOn(p, main, cible);
 		Compat.afterUseItemOn(p, main, tenu, result);
@@ -691,8 +1021,19 @@ public final class Session {
 			BlockState ici = monde.getBlockState(semis.pos);
 			if (semis.verifierA == 0) {
 				// Plus rien à semer ici : quelqu'un l'a fait, ou la terre n'en veut plus (piétinée, retournée).
+				// Plus rien à semer ici (quelqu'un l'a fait, la terre est piétinée ou retournée) — mais seulement si
+				// ça dure : juste après une casse, le serveur peut remettre la plante un instant (resynchronisation).
 				if (!ici.isAir() || !semis.jeune.canSurvive(monde, semis.pos)) {
-					it.remove();
+					if (semis.empecheDepuis < 0) {
+						semis.empecheDepuis = tick;
+					} else if (tick - semis.empecheDepuis > OUBLI_SEMIS) {
+						if (trace) {
+							MoissonClient.LOGGER.info("(moisson) semis oublié en {} : {}", semis.pos.toShortString(), ici);
+						}
+						it.remove();
+					}
+				} else {
+					semis.empecheDepuis = -1;
 				}
 				continue;
 			}
@@ -826,7 +1167,7 @@ public final class Session {
 		compterInventaire(p, maintenant);
 		for (Map.Entry<Item, Integer> e : maintenant.entrySet()) {
 			int gain = e.getValue() - inventairePrecedent.getOrDefault(e.getKey(), 0);
-			if (gain > 0) {
+			if (gain > 0 && !Rangement.estShulker(new ItemStack(e.getKey()))) {
 				butin.merge(e.getKey(), gain, Integer::sum);
 			}
 		}
@@ -851,8 +1192,10 @@ public final class Session {
 			if (!planifier(p, c)) {
 				lacher(mc);
 				etat = "attend";
+				attendreVivant(p, c);
 				return;
 			}
+			vivantAncre = false;
 			if (approche != null) {
 				approcher(mc, p, c);
 				return;
@@ -864,8 +1207,9 @@ public final class Session {
 		double dx = cx - p.getX();
 		double dz = cz - p.getZ();
 		double distance = Math.sqrt(dx * dx + dz * dz);
-		if (distance < 0.3 && Math.abs(p.getY() + 0.2 - cible.y()) < 0.8) {
+		if (distance < seuilEtape && Math.abs(p.getY() + 0.2 - cible.y()) < 0.8) {
 			etape++;
+			nouvelleEtape();
 			ticksSansProgres = 0;
 			meilleureDistance = Double.MAX_VALUE;
 			if (etape >= chemin.size()) {
@@ -886,16 +1230,53 @@ public final class Session {
 			return;
 		}
 		etat = "marche";
+		// Les yeux sur le champ devant soi, plus ou moins bas, et ça change de temps en temps.
+		if (tick >= changerTangageA) {
+			tangageMarche = 15f + random.nextFloat() * 25f;
+			changerTangageA = tick + 30 + random.nextInt(60);
+		}
 		float lacet = Regard.lacet(dx, dz);
-		p.setYRot(Regard.approcher(p.getYRot(), lacet, 35f));
-		p.setXRot(Regard.approcherTangage(p.getXRot(), 30f, 6f));
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
+		p.setYRot(r[0]);
+		p.setXRot(r[1]);
 		boolean aligne = Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f;
+		// Garde-fou : le corps, un demi-bloc plus loin dans le sens de la marche, toucherait un buisson de
+		// baies ou un cactus → on n'avance pas (l'étape est atteinte si on y est presque).
+		double yaw = Math.toRadians(p.getYRot());
+		if (piqueDevant(p, -Math.sin(yaw), Math.cos(yaw))) {
+			mc.options.keyUp.setDown(false);
+			marche = true;
+			if (distance < 0.6) {
+				etape++;
+				nouvelleEtape();
+			}
+			return;
+		}
 		mc.options.keyUp.setDown(aligne);
 		// Près d'un trou (l'eau d'irrigation) : accroupi, on ne peut pas tomber du bord.
 		mc.options.keyShift.setDown(presDUnTrou(cible) || presDUnTrou(pieds(p)));
 		boolean monte = cible.y() > pieds(p).getY() && p.onGround();
 		mc.options.keyJump.setDown(monte || (ticksSansProgres == BLOQUE_SAUT && p.onGround()));
 		marche = true;
+	}
+
+	private void nouvelleEtape() {
+		seuilEtape = 0.22 + random.nextDouble() * 0.18;
+		tete.nouveauGeste();
+	}
+
+	/** Rien à faire : la caméra vit un peu (comme Hameçon), le joueur n'est pas une statue. */
+	private void attendreVivant(LocalPlayer p, MoissonConfig c) {
+		if (!c.cameraVivante) {
+			return;
+		}
+		if (!vivantAncre) {
+			vivant.ancrer(p.getYRot(), p.getXRot());
+			vivantAncre = true;
+		}
+		float[] a = vivant.tick(p.getYRot(), p.getXRot(), c.amplitudeCamera);
+		p.setYRot(a[0]);
+		p.setXRot(a[1]);
 	}
 
 	private boolean presDUnTrou(Chemin.Case c) {
@@ -929,9 +1310,11 @@ public final class Session {
 		double portee = c.portee - 0.5;
 		if (!cibles.isEmpty()) {
 			Planificateur.Proches proches = new Planificateur.Proches(cibles);
-			List<Chemin.Case> trouve = Chemin.trouver(terrain, depart, cas -> proches.atteint(cas, portee), LIMITE_CHEMIN);
+			List<Chemin.Case> trouve = Chemin.trouver(terrain, depart,
+					cas -> proches.atteint(cas, portee, (k, t) -> !masqueeDepuis(t, BlockPos.asLong(k.x(), k.y(), k.z()))), LIMITE_CHEMIN);
 			if (trouve != null && !trouve.isEmpty()) {
-				suivre(trouve);
+				ticksSurPlace = 0;
+				suivre(Chemin.lisser(terrain, depart, trouve));
 				return true;
 			}
 			if (trouve == null) {
@@ -955,6 +1338,20 @@ public final class Session {
 					}
 				}
 				if (objet == null) {
+					// Arrivé, mais aucun geste possible d'ici (visée, côté) : au bout de 2 s, cette case est
+					// écartée pour ces cibles, la marche en trouvera une autre.
+					if (++ticksSurPlace > SUR_PLACE_MAX) {
+						long ici2 = ici.asLong();
+						for (Tache t : cibles) {
+							if (t.genre().surUnBloc() && Planificateur.atteint(depart, t, portee)) {
+								masquees.computeIfAbsent(cleIgnore(t), k -> new java.util.HashSet<>()).add(ici2);
+							}
+						}
+						ticksSurPlace = 0;
+						if (trace) {
+							MoissonClient.LOGGER.info("(moisson) Rien de faisable depuis {} : on change de place", ici.toShortString());
+						}
+					}
 					return false;
 				}
 				approche = objet;
@@ -962,13 +1359,19 @@ public final class Session {
 				return true;
 			}
 		}
-		if (c.retourAuDepart && !ici.equals(origine)) {
-			Chemin.Case but = new Chemin.Case(origine.getX(), origine.getY(), origine.getZ());
-			List<Chemin.Case> retour = Chemin.trouver(terrain, depart, but::equals, LIMITE_CHEMIN);
-			if (retour != null && !retour.isEmpty()) {
-				suivre(retour);
+		// Retour près du départ (pas pile sur le même bloc à chaque fois), sauf si on y est déjà.
+		if (c.retourAuDepart && ici.distManhattan(origine) > 2) {
+			if (retour == null) {
+				retour = casePresDuDepart(terrain);
+			}
+			Chemin.Case but = new Chemin.Case(retour.getX(), retour.getY(), retour.getZ());
+			List<Chemin.Case> vers = Chemin.trouver(terrain, depart, but::equals, LIMITE_CHEMIN);
+			if (vers != null && !vers.isEmpty()) {
+				suivre(Chemin.lisser(terrain, depart, vers));
 				return true;
 			}
+		} else {
+			retour = null;
 		}
 		return false;
 	}
@@ -1003,12 +1406,50 @@ public final class Session {
 			mc.options.keyUp.setDown(false);
 			return;
 		}
+		// Jamais à travers un buisson de baies ou un cactus pour un objet : on y renonce un moment.
+		double d = Math.sqrt(dx * dx + dz * dz);
+		if (piqueDevant(p, dx / d, dz / d)) {
+			approche = null;
+			lacher(mc);
+			ignorees.put(cleIgnore(t), tick + IGNORE_TICKS);
+			taches.remove(t);
+			return;
+		}
 		float lacet = Regard.lacet(dx, dz);
-		p.setYRot(Regard.approcher(p.getYRot(), lacet, 35f));
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
+		p.setYRot(r[0]);
+		p.setXRot(r[1]);
 		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 	}
 
+	/** Une case où se poser près du point d'activation (à 1 bloc près, praticable). */
+	private BlockPos casePresDuDepart(Terrain terrain) {
+		List<BlockPos> possibles = new ArrayList<>();
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				if (terrain.debout(origine.getX() + dx, origine.getY(), origine.getZ() + dz)) {
+					possibles.add(origine.offset(dx, 0, dz));
+				}
+			}
+		}
+		return possibles.isEmpty() ? origine : possibles.get(random.nextInt(possibles.size()));
+	}
+
+	/** Le corps, avancé d'un demi-bloc dans cette direction, toucherait-il un bloc qui pique ? */
+	private boolean piqueDevant(LocalPlayer p, double ux, double uz) {
+		Terrain t = new Terrain();
+		AABB corps = p.getBoundingBox().move(ux * 0.5, 0, uz * 0.5).inflate(0.05, 0, 0.05);
+		for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(corps.minX, corps.minY, corps.minZ),
+				BlockPos.containing(corps.maxX, corps.minY + 0.5, corps.maxZ))) {
+			if (t.blesse(monde.getBlockState(pos))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void suivre(List<Chemin.Case> nouveau) {
+		nouvelleEtape();
 		chemin = nouveau;
 		etape = 0;
 		meilleureDistance = Double.MAX_VALUE;
@@ -1040,9 +1481,6 @@ public final class Session {
 		}
 	}
 
-	private static Direction faceVers(LocalPlayer p, BlockPos pos) {
-		return Direction.getApproximateNearest(p.getEyePosition().subtract(Vec3.atCenterOf(pos)));
-	}
 
 	// ------------------------------------------------------------------ arrêts liés au travail
 
@@ -1081,7 +1519,8 @@ public final class Session {
 		}
 		boolean semisSansGraine = false;
 		for (Semis semis : aSemer.values()) {
-			if (semis.verifierA == 0 && compter(p, semis.graine) == 0) {
+			// Une case occupée (plante remise par le serveur…) n'attend pas de graine.
+			if (semis.verifierA == 0 && semis.empecheDepuis < 0 && compter(p, semis.graine) == 0) {
 				semisSansGraine = true;
 				break;
 			}

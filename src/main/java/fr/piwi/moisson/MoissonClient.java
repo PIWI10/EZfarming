@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 
 public final class MoissonClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("moisson");
+	public static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("moisson")
+			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
 
 	private static final Session SESSION = new Session();
 	/** Toutes les 2 s, on regarde si config/moisson.json a été modifié à la main. */
@@ -35,6 +37,18 @@ public final class MoissonClient implements ClientModInitializer {
 		return toggleKey;
 	}
 
+	/** L'écran de réglages s'ouvre au tick suivant : le chat d'où vient la commande se ferme d'abord. */
+	private static boolean reglagesDemandes;
+
+	/** Demande l'écran de réglages ; faux si Cloth Config n'est pas installé. */
+	public static boolean demanderReglages() {
+		if (!fr.piwi.moisson.reglages.Reglages.disponibles()) {
+			return false;
+		}
+		reglagesDemandes = true;
+		return true;
+	}
+
 	@Override
 	public void onInitializeClient() {
 		config = MoissonConfig.load();
@@ -50,6 +64,10 @@ public final class MoissonClient implements ClientModInitializer {
 				SESSION.toggle(mc);
 			}
 			SESSION.tick(mc);
+			if (reglagesDemandes) {
+				reglagesDemandes = false;
+				Compat.setScreen(mc, fr.piwi.moisson.reglages.Reglages.ecran(Compat.screen(mc)));
+			}
 			Hud.maj(SESSION);
 			if (SESSION.isActive()) {
 				Perf.TICK.ajouter(System.nanoTime() - debut);
@@ -63,7 +81,10 @@ public final class MoissonClient implements ClientModInitializer {
 			}
 		});
 		Compat.enregistrerHud(Identifier.fromNamespaceAndPath("moisson", "hud"), Hud::afficher);
-		ClientLifecycleEvents.CLIENT_STOPPING.register(SESSION::fermetureDuJeu);
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
+			SESSION.fermetureDuJeu(mc);
+			Fichiers.terminer();
+		});
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> Commandes.enregistrer(dispatcher));
 
 		LOGGER.info("Moisson prête");

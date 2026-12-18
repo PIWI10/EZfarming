@@ -62,6 +62,13 @@ class PlanificateurTest {
 	}
 
 	@Test
+	void resemerDeboutSurLaCase() {
+		Chemin.Case ici = new Chemin.Case(2, 1, 2);
+		assertTrue(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.REPLANTER, 2, 1, 2), 4), "debout sur la case, on regarde en bas");
+		assertFalse(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.REPLANTER, 2, 1, 2, 1, 0), 4), "pas pour une cabosse");
+	}
+
+	@Test
 	void ramasserQuandOnEstDessus() {
 		Chemin.Case ici = new Chemin.Case(0, 1, 0);
 		assertTrue(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 1.2, 1.0, 0.5, 1), 0));
