@@ -71,7 +71,9 @@ public final class Planificateur {
 		}
 		double dx = t.x() - cx;
 		double dz = t.z() - cz;
-		return dx * dx + dz * dz <= RAMASSAGE * RAMASSAGE && t.y() >= c.y() - 0.5 && t.y() <= c.y() + 1.5;
+		// Verticalement : la boîte du joueur élargie de 0,5 touche celle de l'objet (0,25 de haut). Un objet
+		// qui flotte dans l'eau voisine est à 0,56 sous les pieds : encore ramassable.
+		return dx * dx + dz * dz <= RAMASSAGE * RAMASSAGE && t.y() >= c.y() - 0.75 && t.y() <= c.y() + 1.5;
 	}
 
 	/**

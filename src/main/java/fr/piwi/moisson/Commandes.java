@@ -23,7 +23,7 @@ final class Commandes {
 				.executes(Commandes::bilan)
 				.then(ClientCommands.literal("perf").executes(Commandes::perf))
 				.then(ClientCommands.literal("rayon")
-						.then(ClientCommands.argument("blocs", IntegerArgumentType.integer(2, 32))
+						.then(ClientCommands.argument("blocs", IntegerArgumentType.integer(2, 64))
 								.executes(ctx -> rayon(ctx, IntegerArgumentType.getInteger(ctx, "blocs")))))
 				.then(ClientCommands.literal("hud")
 						.executes(ctx -> hud(ctx, !MoissonClient.config().hud))

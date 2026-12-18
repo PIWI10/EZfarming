@@ -80,6 +80,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 
 			scenario("ble", this::ble);
 			scenario("grande", this::grandeFerme);
+			scenario("ligne", this::ligne);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -199,6 +200,63 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(Perf.TICK.maxMs() < 50, "saccade : un tick à " + Perf.TICK.maxMs() + " ms");
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK grande ferme");
+	}
+
+	/**
+	 * Une rangée de 100 blés mûrs le long d'une rigole, le joueur au milieu, rayon 50 (/moisson rayon 50 ;
+	 * on mesure ce que coûte une zone aussi grande). MOISSON_VIDEO=1 : une image tous
+	 * les 2 ticks (10 images/s = temps réel) pour en faire une vidéo.
+	 */
+	private void ligne() {
+		int ox = 760;
+		terrain(ox, 52);
+		cmd(String.format("fill %d %d 0 %d %d 0 farmland[moisture=7]", ox - 50, SOL, ox + 49, SOL));
+		cmd(String.format("fill %d %d 1 %d %d 1 water", ox - 50, SOL, ox + 49, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 wheat[age=7]", ox - 50, PIEDS, ox + 49, PIEDS));
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 50; x <= ox + 49; x++) {
+			ble.add(new BlockPos(x, PIEDS, 0));
+		}
+		preparer(ox, -1, null);
+		cmd("time set noon");
+		MoissonConfig c = MoissonClient.config();
+		int rayon = c.rayon;
+		c.rayon = 50;
+		boolean video = "1".equals(System.getenv("MOISSON_VIDEO"));
+		try {
+			Perf.TICK.remettreAZero();
+			activer();
+			long debut = ctx.computeOnClient(mc -> mc.level.getGameTime());
+			int image = 0;
+			boolean fini = false;
+			for (int t = 0; t < 6000 && !fini; t += 2) {
+				if (video) {
+					ctx.takeScreenshot(String.format("ligne-%04d", image++));
+				}
+				ctx.waitTicks(2);
+				if (t % 20 == 0) {
+					fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox, 52)) || !session().isActive();
+				}
+			}
+			long ticks = ctx.computeOnClient(mc -> mc.level.getGameTime()) - debut;
+			if (video) {
+				for (int i = 0; i < 20; i++) {
+					ctx.takeScreenshot(String.format("ligne-%04d", image++));
+					ctx.waitTicks(2);
+				}
+			}
+			MoissonClient.LOGGER.info("[test] ligne de 100 : {} récoltes, {} replantées, {} s de jeu, coût {} ms par tick (max {} ms), {} images",
+					session().recoltes(), session().replantees(), ticks / 20, Perf.TICK.moyenneMs(), Perf.TICK.maxMs(), image);
+			check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+			check(toutesJeunes(ble, Blocks.WHEAT), "pas resemé : " + ble.stream().filter(pos -> age(pos) != 0).count());
+			check(terreIntacte(ox - 50, ox + 49, 0, 0, 100), "terre labourée écrasée");
+			check(compterServeur("wheat") >= 100, "blé : " + compterServeur("wheat"));
+			check(Perf.TICK.moyenneMs() < 1.0, "tick trop cher : " + Perf.TICK.moyenneMs() + " ms");
+			desactiver();
+		} finally {
+			c.rayon = rayon;
+		}
+		MoissonClient.LOGGER.info("[test] OK ligne de 100");
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */
@@ -655,16 +713,25 @@ public class MoissonGameTest implements FabricClientGameTest {
 
 	/** Plus aucun objet par terre autour de (ox, 0) : le mod a tout ramassé. */
 	private boolean solPropre(int ox) {
+		return solPropre(ox, 10);
+	}
+
+	private boolean solPropre(int ox, int demi) {
 		return server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-				new net.minecraft.world.phys.AABB(ox - 10, SOL - 2, -10, ox + 11, PIEDS + 12, 11)).isEmpty());
+				new net.minecraft.world.phys.AABB(ox - demi, SOL - 2, -10, ox + demi + 1, PIEDS + 12, 11)).isEmpty());
 	}
 
 	/** Une dalle de pierre vide autour de (ox, 0), au niveau du sol, avec de l'air au-dessus. */
 	private void terrain(int ox) {
+		terrain(ox, 9);
+	}
+
+	/** Dalle de (2 × demi + 1) blocs en x sur 19 en z. */
+	private void terrain(int ox, int demi) {
 		// Loin du point d'apparition, les chunks ne sont pas chargés : fill n'y ferait rien.
-		cmd(String.format("forceload add %d -9 %d 9", ox - 9, ox + 9));
-		cmd(String.format("fill %d %d -9 %d %d 9 stone", ox - 9, SOL - 2, ox + 9, SOL));
-		cmd(String.format("fill %d %d -9 %d %d 9 air", ox - 9, PIEDS, ox + 9, PIEDS + 10));
+		cmd(String.format("forceload add %d -9 %d 9", ox - demi, ox + demi));
+		cmd(String.format("fill %d %d -9 %d %d 9 stone", ox - demi, SOL - 2, ox + demi, SOL));
+		cmd(String.format("fill %d %d -9 %d %d 9 air", ox - demi, PIEDS, ox + demi, PIEDS + 10));
 	}
 
 	/** Une rangée de plantes en z sur la terre labourée (la case d'eau est sautée). */

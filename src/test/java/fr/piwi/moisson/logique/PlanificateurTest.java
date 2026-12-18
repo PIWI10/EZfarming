@@ -67,6 +67,8 @@ class PlanificateurTest {
 		assertTrue(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 1.2, 1.0, 0.5, 1), 0));
 		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 2.5, 1.0, 0.5, 1), 0));
 		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 0.5, 3.0, 0.5, 1), 0), "trop haut");
+		assertTrue(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 0.5, 0.44, 1.6, 1), 0), "flotte dans l'eau d'à côté");
+		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 0.5, -0.2, 0.5, 1), 0), "trop bas");
 	}
 
 	/** Rangées par carrés ou parcourues une à une : toujours la même réponse (graine fixe). */

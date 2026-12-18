@@ -71,7 +71,7 @@ Commandes (côté client, le serveur ne les voit pas) :
 | Commande | Effet |
 |---|---|
 | `/moisson` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
-| `/moisson rayon <2-32>` | taille de la zone, à la prochaine activation |
+| `/moisson rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
 | `/moisson hud [on\|off]` | afficher ou masquer le panneau |
 | `/moisson perf` | ce que coûte le mod, en ms par tick et par image |
 
@@ -124,29 +124,33 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 16 scénarios :
+  - 17 scénarios :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
        (moyenne < 1 ms par tick, aucun tick à plus de 50 ms) ;
-    3. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
-    4. verrues du Nether, avec l'arrêt « tout est récolté » ;
-    5. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
-    6. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
-    7. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
-    8. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
-    9. poudre d'os ;
-    10. barre rapide pleine, graines au fond de l'inventaire ;
-    11. aucune graine : arrêt GRAINES ;
-    12. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    13. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
-    14. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    15. inventaire plein : arrêt INVENTAIRE ;
-    16. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+    3. rangée de 100 blés le long d'une rigole, rayon 50, filmable (`MOISSON_VIDEO=1`) : 100 récoltes,
+       100 semis, tout ramassé en 1 min 57 de jeu, 0,18 ms par tick ;
+    4. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    5. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    6. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    7. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    8. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    9. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    10. poudre d'os ;
+    11. barre rapide pleine, graines au fond de l'inventaire ;
+    12. aucune graine : arrêt GRAINES ;
+    13. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    14. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    15. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    16. inventaire plein : arrêt INVENTAIRE ;
+    17. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
 MOISSON_SCENARIOS=tiges,fruits scripts/ingame.sh 26.3   # seulement certains scénarios
+MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la rangée de 100 (images dans build/ingame/26.3/)
+# puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
 Dernière passe complète (18/12/2026) : **les 16 scénarios passent sur 26.1.2 et sur 26.3**.

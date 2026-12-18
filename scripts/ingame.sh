@@ -57,7 +57,7 @@ for mc in "${versions[@]}"; do
 cd "$PWD"
 export JAVA_HOME="${JAVA_HOME:-}" PATH="$PATH"
 export SDL_VIDEO_DRIVER=wayland ALSOFT_DRIVERS=null VK_DRIVER_FILES=/dev/null VK_ICD_FILENAMES=/dev/null
-export MOISSON_SCENARIOS="${MOISSON_SCENARIOS:-}" MOISSON_TEST_PORT="${MOISSON_TEST_PORT:-25593}"
+export MOISSON_SCENARIOS="${MOISSON_SCENARIOS:-}" MOISSON_TEST_PORT="${MOISSON_TEST_PORT:-25593}" MOISSON_VIDEO="${MOISSON_VIDEO:-}"
 ${MOISSON_SOFTWARE:+export LIBGL_ALWAYS_SOFTWARE=1}
 ./gradlew runClientGameTest -Pminecraft_version="$mc" --no-daemon --console=plain ${MOISSON_GRADLE_ARGS:-} > "$runtime/gradle-$mc.log" 2>&1
 echo \$? > "$done_file"

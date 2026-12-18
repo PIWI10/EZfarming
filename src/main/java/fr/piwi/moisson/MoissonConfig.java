@@ -85,7 +85,7 @@ public final class MoissonConfig {
 
 	/** Bornes raisonnables : on corrige les valeurs absurdes plutôt que de planter. */
 	public void normaliser() {
-		rayon = Math.clamp(rayon, 2, 32);
+		rayon = Math.clamp(rayon, 2, 64);
 		hauteur = Math.clamp(hauteur, 1, 8);
 		delaiMin = Math.clamp(delaiMin, 1, 40);
 		delaiMax = Math.clamp(delaiMax, delaiMin, 80);
