@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "moisson",
+	"version": "${version}",
+	"name": "Moisson",
+	"description": "Ferme automatique 100 % côté client : une touche, et le mod récolte, resème et ramasse dans la zone autour de toi. Marche sur un serveur vanilla.",
+	"authors": ["PIWI"],
+	"license": "CC0-1.0",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["fr.piwi.moisson.MoissonClient"]
+	},
+	"mixins": ["moisson.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~${minecraft_version}",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

@@ -1,0 +1,71 @@
+package fr.piwi.moisson;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.network.chat.Component;
+
+import java.util.Locale;
+
+/**
+ * Commandes côté client (le serveur ne les voit pas) :
+ * /moisson : bilan ; /moisson rayon N : taille de la zone ; /moisson perf : coût du mod ;
+ * /moisson hud [on|off] : affiche ou masque le panneau. config/moisson.json est relu tout seul.
+ */
+final class Commandes {
+	private Commandes() {
+	}
+
+	static void enregistrer(CommandDispatcher<FabricClientCommandSource> dispatcher) {
+		dispatcher.register(ClientCommands.literal("moisson")
+				.executes(Commandes::bilan)
+				.then(ClientCommands.literal("perf").executes(Commandes::perf))
+				.then(ClientCommands.literal("rayon")
+						.then(ClientCommands.argument("blocs", IntegerArgumentType.integer(2, 32))
+								.executes(ctx -> rayon(ctx, IntegerArgumentType.getInteger(ctx, "blocs")))))
+				.then(ClientCommands.literal("hud")
+						.executes(ctx -> hud(ctx, !MoissonClient.config().hud))
+						.then(ClientCommands.literal("on").executes(ctx -> hud(ctx, true)))
+						.then(ClientCommands.literal("off").executes(ctx -> hud(ctx, false)))));
+	}
+
+	private static int bilan(CommandContext<FabricClientCommandSource> ctx) {
+		Session s = MoissonClient.session();
+		for (Component ligne : Hud.lignes(s)) {
+			ctx.getSource().sendFeedback(ligne);
+		}
+		if (s.derniereRaison() != null) {
+			ctx.getSource().sendFeedback(Component.translatable(s.derniereRaison().cle(), s.recoltes(), s.replantees()));
+		}
+		return 1;
+	}
+
+	private static int perf(CommandContext<FabricClientCommandSource> ctx) {
+		ctx.getSource().sendFeedback(Component.translatable("moisson.perf.tick", ms(Perf.TICK.moyenneMs()), ms(Perf.TICK.maxMs()), Perf.TICK.nombre()));
+		ctx.getSource().sendFeedback(Component.translatable("moisson.perf.hud", ms(Perf.HUD.moyenneMs()), ms(Perf.HUD.maxMs()), Perf.HUD.nombre()));
+		return 1;
+	}
+
+	private static String ms(double ms) {
+		return String.format(Locale.ROOT, "%.3f", ms);
+	}
+
+	private static int rayon(CommandContext<FabricClientCommandSource> ctx, int blocs) {
+		MoissonConfig config = MoissonClient.config();
+		config.rayon = blocs;
+		config.normaliser();
+		config.sauver();
+		ctx.getSource().sendFeedback(Component.translatable("moisson.rayon", config.rayon * 2 + 1));
+		return 1;
+	}
+
+	private static int hud(CommandContext<FabricClientCommandSource> ctx, boolean visible) {
+		MoissonConfig config = MoissonClient.config();
+		config.hud = visible;
+		config.sauver();
+		ctx.getSource().sendFeedback(Component.translatable(config.hud ? "moisson.hud.on" : "moisson.hud.off"));
+		return 1;
+	}
+}

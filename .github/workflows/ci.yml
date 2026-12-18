@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    name: Versions de Minecraft
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        # Une fiche par version dans versions/ : la matrice la suit.
+        run: echo "matrix=$(ls versions/*.properties | sed -E 's#versions/(.*)\.properties#\1#' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Minecraft ${{ matrix.mc }}
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ${{ fromJson(needs.versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      # Compilation + tests JUnit (les tests en jeu demandent un écran : ils se lancent en local).
+      - name: Compilation et tests
+        run: ./gradlew build -Pminecraft_version=${{ matrix.mc }} --console=plain
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo "### Minecraft ${{ matrix.mc }}"
+            for f in build/test-results/test/*.xml; do grep -o 'tests="[0-9]*"' "$f" | head -1; done | grep -o '[0-9]*' | awk '{s+=$1} END {print "- tests JUnit : " s}'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: moisson-mc${{ matrix.mc }}
+          path: build/libs/*.jar
+          if-no-files-found: error

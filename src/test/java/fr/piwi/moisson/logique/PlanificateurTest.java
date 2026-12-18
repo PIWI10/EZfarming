@@ -1,0 +1,78 @@
+package fr.piwi.moisson.logique;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PlanificateurTest {
+	@Test
+	void distanceAuBloc() {
+		assertEquals(0, Planificateur.distanceBloc(0.5, 0.5, 0.5, 0, 0, 0), 1e-9);
+		assertEquals(1, Planificateur.distanceBloc(2, 0.5, 0.5, 0, 0, 0), 1e-9);
+		assertEquals(Math.sqrt(2), Planificateur.distanceBloc(2, 2, 0.5, 0, 0, 0), 1e-9);
+	}
+
+	@Test
+	void replanterAvantRecolter() {
+		Tache recolte = Tache.bloc(Tache.Genre.RECOLTER, 1, 0, 0);
+		Tache semis = Tache.bloc(Tache.Genre.REPLANTER, 3, 0, 0);
+		Tache t = Planificateur.aPortee(List.of(recolte, semis), 0.5, 1.6, 0.5, 4, x -> true);
+		assertEquals(semis, t);
+	}
+
+	@Test
+	void laPlusProcheAPrioriteEgale() {
+		Tache loin = Tache.bloc(Tache.Genre.RECOLTER, 3, 0, 0);
+		Tache pres = Tache.bloc(Tache.Genre.RECOLTER, 1, 0, 0);
+		assertEquals(pres, Planificateur.aPortee(List.of(loin, pres), 0.5, 1.6, 0.5, 4, x -> true));
+	}
+
+	@Test
+	void horsDePorteeOuPasFaisable() {
+		Tache loin = Tache.bloc(Tache.Genre.RECOLTER, 9, 0, 0);
+		Tache semisSansGraine = Tache.bloc(Tache.Genre.REPLANTER, 1, 0, 0);
+		assertNull(Planificateur.aPortee(List.of(loin, semisSansGraine), 0.5, 1.6, 0.5, 4,
+				t -> t.genre() != Tache.Genre.REPLANTER));
+	}
+
+	@Test
+	void unObjetAuSolNestPasUnGeste() {
+		Tache objet = new Tache(Tache.Genre.RAMASSER, 1.2, 0, 0.5, 7);
+		assertNull(Planificateur.aPortee(List.of(objet), 0.5, 1.6, 0.5, 4, x -> true));
+	}
+
+	@Test
+	void atteintUnBlocAPortee() {
+		Chemin.Case ici = new Chemin.Case(0, 1, 0);
+		assertTrue(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.RECOLTER, 3, 1, 0), 3.5));
+		assertFalse(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.RECOLTER, 6, 1, 0), 3.5));
+	}
+
+	@Test
+	void jamaisDeboutDansLeBlocVise() {
+		Chemin.Case ici = new Chemin.Case(2, 1, 2);
+		assertFalse(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.RECOLTER, 2, 1, 2), 4));
+		assertFalse(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.RECOLTER, 2, 2, 2), 4), "la tête dedans");
+		assertTrue(Planificateur.atteint(ici, Tache.bloc(Tache.Genre.RECOLTER, 2, 3, 2), 4), "au-dessus de la tête, ça va");
+	}
+
+	@Test
+	void ramasserQuandOnEstDessus() {
+		Chemin.Case ici = new Chemin.Case(0, 1, 0);
+		assertTrue(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 1.2, 1.0, 0.5, 1), 0));
+		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 2.5, 1.0, 0.5, 1), 0));
+		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 0.5, 3.0, 0.5, 1), 0), "trop haut");
+	}
+
+	@Test
+	void clesDeBlocDistinctes() {
+		assertEquals(Tache.cleBloc(1, 2, 3), Tache.cleBloc(1, 2, 3));
+		assertFalse(Tache.cleBloc(1, 2, 3) == Tache.cleBloc(3, 2, 1));
+		assertFalse(Tache.cleBloc(-1, 64, -1) == Tache.cleBloc(1, 64, 1));
+	}
+}

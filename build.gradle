@@ -1,0 +1,77 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+// Une version du jar par version de Minecraft : ./gradlew build -Pminecraft_version=26.3
+// (ou scripts/tout.sh pour construire et tester toutes les versions d'un coup).
+version = "${project.version}+mc${project.minecraft_version}"
+
+// Une fiche par version prise en charge dans versions/<mc>.properties : Fabric API (la même que dans
+// Lunar) et dossier src/compat/ à utiliser.
+def ficheVersion = file("versions/${project.minecraft_version}.properties")
+if (!ficheVersion.exists()) {
+	throw new GradleException("Minecraft ${project.minecraft_version} : créer versions/${project.minecraft_version}.properties (voir les autres fiches)")
+}
+def deps = new Properties()
+ficheVersion.withInputStream { deps.load(it) }
+def fabricApiVersion = project.findProperty('fabric_api_version') ?: deps.fabric_api_version
+def compatDir = "src/compat/mc${deps.compat}"
+def compatTestDir = "src/compat/mc${deps.getProperty('compat_gametest', deps.compat)}"
+
+// Les quelques appels qui changent d'une version de Minecraft à l'autre.
+sourceSets.main.java.srcDir "${compatDir}/java"
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
+
+	// Tests de la logique (chemin, regard, arrêts, choix des cibles) : sans lancer le jeu.
+	testImplementation platform('org.junit:junit-bom:5.13.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named("test") {
+	useJUnitPlatform()
+	testLogging {
+		events 'failed'
+		exceptionFormat 'full'
+	}
+}
+
+processResources {
+	def version = project.version
+	def mc = project.minecraft_version
+	inputs.property "version", version
+	inputs.property "minecraft_version", mc
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "minecraft_version": mc
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// Test en jeu : un vrai client se connecte à un serveur dédié (aucun mod côté serveur) et cultive.
+// Lancer avec : ./gradlew runClientGameTest   (sans fenêtre : scripts/ingame.sh)
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "moisson-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+sourceSets.named("gametest") {
+	java.srcDir "${compatTestDir}/gametest"
+}
