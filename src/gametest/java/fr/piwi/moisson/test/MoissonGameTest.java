@@ -44,6 +44,11 @@ public class MoissonGameTest implements FabricClientGameTest {
 	private static final int SOL = 99;
 	private static final int PIEDS = 100;
 
+	/** MOISSON_SCENARIOS=tiges,fruits : seulement ceux-là (tous par défaut). */
+	private static final java.util.Set<String> SCENARIOS = java.util.Set.of(
+			System.getenv().getOrDefault("MOISSON_SCENARIOS", "").split(",")).stream()
+			.filter(x -> !x.isBlank()).collect(java.util.stream.Collectors.toSet());
+
 	private ClientGameTestContext ctx;
 	private TestDedicatedServerContext server;
 
@@ -54,8 +59,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 		config.notificationBureau = false;
 		config.sonArret = false;
 		config.rayonMonstres = 0;
-		config.rayon = 6;
+		config.rayon = 8;
 		config.hauteur = 3;
+		Session.trace = true;
 
 		Properties props = new Properties();
 		props.setProperty("spawn-protection", "0");
@@ -72,20 +78,23 @@ public class MoissonGameTest implements FabricClientGameTest {
 			cmd("time set day");
 			cmd("weather clear");
 
-			ble();
-			racines();
-			verruesEtFin();
-			cacao();
-			tiges();
-			fruits();
-			baies();
-			poudreDOs();
-			grainesDansLInventaire();
-			sansGraines();
-			terreRetournee();
-			inventairePlein();
-			arrets();
-			cout();
+			scenario("ble", this::ble);
+			scenario("grande", this::grandeFerme);
+			scenario("racines", this::racines);
+			scenario("verrues", this::verruesEtFin);
+			scenario("cacao", this::cacao);
+			scenario("tiges", this::tiges);
+			scenario("fruits", this::fruits);
+			scenario("baies", this::baies);
+			scenario("poudre", this::poudreDOs);
+			scenario("inventaire", this::grainesDansLInventaire);
+			scenario("sansgraines", this::sansGraines);
+			scenario("terre", this::terreRetournee);
+			scenario("plein", this::inventairePlein);
+			scenario("arrets", this::arrets);
+			if (SCENARIOS.isEmpty()) {
+				cout();
+			}
 			MoissonClient.LOGGER.info("[test] OK : tous les scénarios sont passés");
 		}
 	}
@@ -118,7 +127,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 		activer();
 		ctx.waitTicks(60);
 		ctx.takeScreenshot("moisson-ble");
-		attendre(() -> toutesJeunes(mures, Blocks.WHEAT) || !session().isActive(), 2400, "blé récolté et resemé");
+		// Resemé partout ET tout ramassé (le mod va chercher ce qui est tombé après avoir semé).
+		attendre(() -> (toutesJeunes(mures, Blocks.WHEAT) && compterServeur("wheat") >= mures.size()) || !session().isActive(),
+				2400, "blé récolté, resemé et ramassé");
 		check(session().isActive(), "coupée pendant le blé (" + session().derniereRaison() + ")");
 		check(toutesJeunes(mures, Blocks.WHEAT), "blé pas resemé partout : " + etats(mures));
 		for (BlockPos pos : jeunes) {
@@ -149,6 +160,45 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.LOGGER.info("[test] OK blé : 2 cycles, {} récoltes", session().recoltes());
 	}
 
+	/**
+	 * Une vraie ferme : 15 × 15 de blé mûr d'un coup, coupée en deux par une rigole d'eau qu'il faut
+	 * contourner par les bouts. Tout est récolté et resemé, sans écraser la terre, et sans saccade.
+	 */
+	private void grandeFerme() {
+		int ox = 520;
+		terrain(ox);
+		cmd(String.format("fill %d %d -7 %d %d 7 farmland[moisture=7]", ox - 7, SOL, ox + 7, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 water", ox - 6, SOL, ox + 6, SOL));
+		cmd(String.format("fill %d %d -7 %d %d 7 wheat[age=7]", ox - 7, PIEDS, ox + 7, PIEDS));
+		cmd(String.format("fill %d %d 0 %d %d 0 air", ox - 6, PIEDS, ox + 6, PIEDS));
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 7; x <= ox + 7; x++) {
+			for (int z = -7; z <= 7; z++) {
+				if (z != 0 || Math.abs(x - ox) == 7) {
+					ble.add(new BlockPos(x, PIEDS, z));
+				}
+			}
+		}
+		check(ble.size() == 212, ble.size() + " plantes");
+		// Au milieu de la ferme, comme on s'en sert : la zone (rayon 8 ici) la couvre tout entière.
+		preparer(ox, -1, null);
+		Perf.TICK.remettreAZero();
+		activer();
+		ctx.waitTicks(200);
+		ctx.takeScreenshot("moisson-grande-ferme");
+		attendre(() -> (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox)) || !session().isActive(), 9000, "grande ferme récoltée et resemée",
+				() -> "pas resemé : " + ble.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT || age(pos) != 0).count());
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		check(terreIntacte(ox - 7, ox + 7, -7, 7, 225 - 13), "terre labourée écrasée");
+		check(compterServeur("wheat") >= ble.size(), "blé : " + compterServeur("wheat"));
+		MoissonClient.LOGGER.info("[test] grande ferme : {} récoltes, {} replantées, coût {} ms par tick (max {} ms)",
+				session().recoltes(), session().replantees(), Perf.TICK.moyenneMs(), Perf.TICK.maxMs());
+		check(Perf.TICK.moyenneMs() < 1.0, "tick trop cher : " + Perf.TICK.moyenneMs() + " ms");
+		check(Perf.TICK.maxMs() < 50, "saccade : un tick à " + Perf.TICK.maxMs() + " ms");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK grande ferme");
+	}
+
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */
 	private void racines() {
 		int ox = 40;
@@ -168,13 +218,16 @@ public class MoissonGameTest implements FabricClientGameTest {
 		preparer(ox, 5, null);
 		activer();
 		attendre(() -> (toutesJeunes(carottes, Blocks.CARROTS) && toutesJeunes(patates, Blocks.POTATOES)
-				&& toutesJeunes(betteraves, Blocks.BEETROOTS)) || !session().isActive(), 2400, "racines resemées");
+				&& toutesJeunes(betteraves, Blocks.BEETROOTS) && solPropre(ox)) || !session().isActive(), 2400, "racines resemées et ramassées");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(toutesJeunes(carottes, Blocks.CARROTS), "carottes : " + etats(carottes));
 		check(toutesJeunes(patates, Blocks.POTATOES), "pommes de terre : " + etats(patates));
 		check(toutesJeunes(betteraves, Blocks.BEETROOTS), "betteraves : " + etats(betteraves));
-		check(compterServeur("carrot") > 0 && compterServeur("potato") > 0 && compterServeur("beetroot") >= betteraves.size(),
-				"butin : carottes " + compterServeur("carrot") + ", patates " + compterServeur("potato") + ", betteraves " + compterServeur("beetroot"));
+		// Chaque plante donne au moins un de ses fruits ; une carotte ou une patate par case est resemée.
+		int carottesRamassees = session().butin().getOrDefault(item("carrot"), 0);
+		int patatesRamassees = session().butin().getOrDefault(item("potato"), 0);
+		check(carottesRamassees >= carottes.size() && patatesRamassees >= patates.size() && compterServeur("beetroot") >= betteraves.size(),
+				"butin : carottes " + carottesRamassees + ", patates " + patatesRamassees + ", betteraves " + compterServeur("beetroot"));
 		check(terreIntacte(ox - 2, ox + 2, -2, 2, 24), "terre labourée écrasée");
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK racines ({} récoltes, {} replantées)", session().recoltes(), session().replantees());
@@ -225,13 +278,13 @@ public class MoissonGameTest implements FabricClientGameTest {
 		}
 		preparer(ox + 3, 3, null);
 		activer();
-		attendre(() -> toutesJeunes(cabosses, Blocks.COCOA) || !session().isActive(), 2400, "cacao resemé");
+		attendre(() -> (toutesJeunes(cabosses, Blocks.COCOA) && solPropre(ox)) || !session().isActive(), 2400, "cacao resemé et ramassé");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(toutesJeunes(cabosses, Blocks.COCOA), "cacao : " + etats(cabosses));
 		for (int i = 0; i < cabosses.size(); i++) {
 			check(bloc(cabosses.get(i)).getValue(HorizontalDirectionalBlock.FACING) == sens.get(i), "cabosse tournée en " + cabosses.get(i));
 		}
-		check(compterServeur("cocoa_beans") > 0, "pas de fèves ramassées");
+		check(session().butin().getOrDefault(item("cocoa_beans"), 0) >= cabosses.size(), "fèves ramassées : " + session().butin());
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK cacao");
 	}
@@ -268,8 +321,12 @@ public class MoissonGameTest implements FabricClientGameTest {
 			}
 			return true;
 		};
-		attendre(() -> (coupees.getAsBoolean() && compterServeur("cactus") >= 4 && compterServeur("sugar_cane") >= 6
-				&& compterServeur("bamboo") >= 3) || !session().isActive(), 2400, "tiges coupées et ramassées");
+		// Le cactus qui retombe sur un cactus brûle (vanilla) : on n'en exige qu'un.
+		attendre(() -> (coupees.getAsBoolean() && compterServeur("cactus") >= 1 && compterServeur("sugar_cane") >= 6
+				&& compterServeur("bamboo") >= 3 && solPropre(ox)) || !session().isActive(), 2400, "tiges coupées et ramassées",
+				() -> "coupées " + coupees.getAsBoolean() + ", canne " + compterServeur("sugar_cane") + ", cactus " + compterServeur("cactus")
+						+ ", bambou " + compterServeur("bamboo") + ", sol propre " + solPropre(ox) + ", bases " + etats(bases)
+						+ ", au-dessus " + etats(bases.stream().map(BlockPos::above).toList()));
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ") : un cactus a piqué ?");
 		check(coupees.getAsBoolean(), "pas tout coupé");
 		for (BlockPos base : bases) {
@@ -277,7 +334,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			check(b == Blocks.SUGAR_CANE || b == Blocks.CACTUS || b == Blocks.BAMBOO, "base cassée en " + base + " : " + bloc(base));
 		}
 		check(compterServeur("sugar_cane") >= 6, "canne : " + compterServeur("sugar_cane"));
-		check(compterServeur("cactus") >= 4, "cactus : " + compterServeur("cactus"));
+		check(compterServeur("cactus") >= 1, "cactus : " + compterServeur("cactus"));
 		check(compterServeur("bamboo") >= 3, "bambou : " + compterServeur("bamboo"));
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK tiges (canne, cactus, bambou)");
@@ -287,16 +344,18 @@ public class MoissonGameTest implements FabricClientGameTest {
 	private void fruits() {
 		int ox = 200;
 		terrain(ox);
-		setblock(new BlockPos(ox, SOL, 0), "farmland[moisture=7]");
-		setblock(new BlockPos(ox, PIEDS, 0), "attached_melon_stem[facing=east]");
+		// Le fruit d'abord : setblock ajuste la tige à ses voisins, sans fruit elle redeviendrait une tige libre.
 		BlockPos melon = new BlockPos(ox + 1, PIEDS, 0);
 		setblock(new BlockPos(ox + 1, SOL, 0), "dirt");
 		setblock(melon, "melon");
-		setblock(new BlockPos(ox, SOL, 3), "farmland[moisture=7]");
-		setblock(new BlockPos(ox, PIEDS, 3), "attached_pumpkin_stem[facing=west]");
+		setblock(new BlockPos(ox, SOL, 0), "farmland[moisture=7]");
+		setblock(new BlockPos(ox, PIEDS, 0), "attached_melon_stem[facing=east]");
 		BlockPos citrouille = new BlockPos(ox - 1, PIEDS, 3);
 		setblock(new BlockPos(ox - 1, SOL, 3), "dirt");
 		setblock(citrouille, "pumpkin");
+		setblock(new BlockPos(ox, SOL, 3), "farmland[moisture=7]");
+		setblock(new BlockPos(ox, PIEDS, 3), "attached_pumpkin_stem[facing=west]");
+		check(bloc(new BlockPos(ox, PIEDS, 0)).getBlock() instanceof AttachedStemBlock, "tige de melon pas accrochée : " + bloc(new BlockPos(ox, PIEDS, 0)));
 		BlockPos seule = new BlockPos(ox + 3, PIEDS, -3);
 		setblock(seule, "pumpkin");
 		preparer(ox - 3, -2, "iron_axe");
@@ -335,7 +394,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 					return !session().isActive();
 				}
 			}
-			return compterServeur("sweet_berries") >= 6 || !session().isActive();
+			return (compterServeur("sweet_berries") >= 6 && solPropre(ox)) || !session().isActive();
 		}, 2400, "baies cueillies");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ") : un buisson a piqué ?");
 		for (BlockPos pos : mures) {
@@ -359,7 +418,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.config().poudreDOs = true;
 		try {
 			activer();
-			attendre(() -> session().recoltes() >= 8 || !session().isActive(), 2400, "blé poussé à la poudre d'os et récolté");
+			attendre(() -> (session().recoltes() >= 8 && compterServeur("wheat") >= 8) || !session().isActive(), 2400,
+					"blé poussé à la poudre d'os, récolté et ramassé");
 			check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 			check(session().engrais() > 0, "pas de poudre d'os utilisée");
 			check(compterServeur("bone_meal") < 64, "la poudre d'os n'a pas été dépensée côté serveur");
@@ -491,7 +551,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		try {
 			activer();
 			ctx.waitTicks(20);
-			cmd(String.format("summon zombie %d.5 %d %d.5 {NoAI:1b,PersistenceRequired:1b}", ox + 5, PIEDS, 0));
+			cmd(String.format(java.util.Locale.ROOT, "summon zombie %.1f %d 0.5 {NoAI:1b,PersistenceRequired:1b}", ox + 5.5, PIEDS));
 			attendreArret(Raison.MONSTRE);
 		} finally {
 			MoissonClient.config().rayonMonstres = 0;
@@ -501,7 +561,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		preparer(ox, 0, null);
 		activer();
 		ctx.waitTicks(20);
-		cmd(String.format("tp @a %d.5 %d 8.5", ox, PIEDS));
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 8.5", ox + 0.5, PIEDS));
 		attendreArret(Raison.TELEPORTATION);
 	}
 
@@ -514,8 +574,23 @@ public class MoissonGameTest implements FabricClientGameTest {
 
 	// ------------------------------------------------------------------ outils
 
+	private void scenario(String nom, Runnable r) {
+		if (SCENARIOS.isEmpty() || SCENARIOS.contains(nom)) {
+			MoissonClient.LOGGER.info("[test] --- {}", nom);
+			r.run();
+		}
+	}
+
+	/** Plus aucun objet par terre autour de (ox, 0) : le mod a tout ramassé. */
+	private boolean solPropre(int ox) {
+		return server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+				new net.minecraft.world.phys.AABB(ox - 10, SOL - 2, -10, ox + 11, PIEDS + 12, 11)).isEmpty());
+	}
+
 	/** Une dalle de pierre vide autour de (ox, 0), au niveau du sol, avec de l'air au-dessus. */
 	private void terrain(int ox) {
+		// Loin du point d'apparition, les chunks ne sont pas chargés : fill n'y ferait rien.
+		cmd(String.format("forceload add %d -9 %d 9", ox - 9, ox + 9));
 		cmd(String.format("fill %d %d -9 %d %d 9 stone", ox - 9, SOL - 2, ox + 9, SOL));
 		cmd(String.format("fill %d %d -9 %d %d 9 air", ox - 9, PIEDS, ox + 9, PIEDS + 10));
 	}
@@ -551,7 +626,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		if (objet != null) {
 			cmd("give @a " + objet);
 		}
-		cmd(String.format("tp @a %d.5 %d %d.5 180 30", ox, PIEDS, z));
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d %.1f 180 30", ox + 0.5, PIEDS, z + 0.5));
 		ctx.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
 		BlockPos ici = new BlockPos(ox, PIEDS, z);
 		attendre(() -> ctx.computeOnClient(mc -> mc.level != null && mc.level.hasChunkAt(ici)
@@ -579,6 +654,11 @@ public class MoissonGameTest implements FabricClientGameTest {
 	}
 
 	private void attendre(BooleanSupplier condition, int maxTicks, String quoi) {
+		attendre(condition, maxTicks, quoi, () -> "");
+	}
+
+	/** Attend la condition ; sinon échoue avec l'état de la session et {@code detail}. */
+	private void attendre(BooleanSupplier condition, int maxTicks, String quoi, java.util.function.Supplier<String> detail) {
 		for (int t = 0; t < maxTicks; t += 10) {
 			if (condition.getAsBoolean()) {
 				return;
@@ -586,7 +666,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 			ctx.waitTicks(10);
 		}
 		check(condition.getAsBoolean(), "pas de " + quoi + " en " + maxTicks + " ticks (état : " + session().etat()
-				+ ", récoltes " + session().recoltes() + ", à resemer " + session().aResemer() + ")");
+				+ ", récoltes " + session().recoltes() + ", à resemer " + session().aResemer() + ", hors d'atteinte "
+				+ session().horsDAtteinte() + ") " + detail.get());
 	}
 
 	private void cmd(String commande) {

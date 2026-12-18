@@ -1,0 +1,195 @@
+# Moisson : la ferme automatique 100 % côté client
+
+Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage récolte, resème et ramasse
+tout seul dans la ferme autour de lui. Le serveur n'a besoin d'aucun mod : Moisson envoie exactement les
+paquets d'un joueur qui casse et clique à la main.
+
+![Le panneau Moisson pendant la récolte du blé](docs/captures/hud-26.3.png)
+
+## Fonctionnalités
+
+- **Cinq familles de cultures** :
+  | Famille | Cultures | Ce que fait le mod |
+  |---|---|---|
+  | Semis | blé, carottes, pommes de terre, betteraves, verrues du Nether | casse la plante mûre, puis resème la même graine sur la terre dessous |
+  | Cacao | cabosses sur tronc de jungle | casse la cabosse mûre, puis resème sur le même flanc du tronc, même orientation |
+  | Tiges | canne à sucre, cactus, bambou | coupe au-dessus du premier bloc : la base reste et repousse |
+  | Fruits | melon, citrouille | casse le fruit accroché à une tige, jamais la tige (une citrouille posée seule n'est pas touchée) |
+  | Baies | buissons de baies sucrées | cueille d'un clic droit quand le buisson est mûr, sans le casser |
+- **Il se déplace dans la ferme** : il marche jusqu'à la plante suivante puis va chercher ce qui est
+  tombé. Ainsi rien n'est perdu, et il récupère les graines dont il a besoin même en partant les poches
+  vides.
+  - Le chemin contourne l'eau d'irrigation ; il s'accroupit au bord, donc il ne tombe pas dedans.
+  - Il ne saute jamais **sur** de la terre labourée, ce qui l'écraserait.
+  - Il évite les cactus et les buissons de baies, qui piquent.
+- **En continu** : une fois tout récolté, il revient à son point de départ et attend la repousse. Il
+  récolte de nouveau sans que tu aies à le réactiver.
+- **Semis vérifiés** : chaque semis est contrôlé 1,5 s plus tard. Si le serveur l'a refusé (plugin,
+  protection de zone), il réessaie 3 fois, puis le panneau l'affiche en orange (« semis refusés par le
+  serveur »).
+- **Graines bien gérées** :
+  - il prend la graine dans la main secondaire, la barre rapide, ou au fond de l'inventaire (il l'amène
+    alors dans la barre rapide) ;
+  - si la terre a disparu (piétinée, retournée), il abandonne ce semis sans s'acharner.
+- **Outil adapté** : il prend la hache de la barre rapide pour un melon ou une citrouille, l'épée pour le
+  bambou, puis remet ta case d'origine à l'arrêt.
+- **Poudre d'os** (option) : sur les plantes qui poussent encore.
+- **Arrêts de sécurité**, chacun avec un petit son et une **notification sur le bureau** (`notify-send`) :
+  - inventaire plein (une récolte reste à tes pieds) ;
+  - plus de graines pour resemer ;
+  - dégâts, vie basse, monstre proche, mort ;
+  - téléportation ou changement de monde, déconnexion ;
+  - en option, « tout est récolté ».
+- **Caméra naturelle** : elle tourne par petits pas vers chaque plante, comme un joueur.
+- **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, semis, buissons cueillis, butin.
+- Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
+
+![La grande ferme du test en jeu (15 × 15, rigole d'eau au milieu) en cours de récolte](docs/captures/grande-ferme-26.1.2.png)
+
+## Installation
+
+1. Construire les jars (voir [Compiler](#compiler)) ou prendre ceux de `dist/`.
+2. Copier le jar qui correspond à ta version dans le dossier de mods :
+   - Lunar Client : `~/.lunarclient/profiles/26/mods/fabric-26.3/` (ou `fabric-26.1.2/`) ;
+   - Fabric classique : `~/.minecraft/mods/`.
+3. Fabric API doit être installé (Lunar l'a déjà).
+
+## Utilisation
+
+1. Place-toi **dans** ta ferme, à peu près au milieu.
+2. Appuie sur **ç/9** (touche du haut ; réglable dans Options → Commandes → Moisson).
+3. Le mod travaille dans un carré de 25 × 25 blocs centré sur toi (rayon 12), de 3 blocs au-dessus à
+   3 blocs en dessous de tes pieds.
+4. Appuie de nouveau sur **ç/9** pour arrêter.
+
+Commandes (côté client, le serveur ne les voit pas) :
+
+| Commande | Effet |
+|---|---|
+| `/moisson` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
+| `/moisson rayon <2-32>` | taille de la zone, à la prochaine activation |
+| `/moisson hud [on\|off]` | afficher ou masquer le panneau |
+| `/moisson perf` | ce que coûte le mod, en ms par tick et par image |
+
+Pour faire tourner la ferme en arrière-plan : **F3 + P** en jeu, sinon le jeu se met en pause dès qu'il
+perd le focus.
+
+## Réglages
+
+Dans `config/moisson.json` (`~/.minecraft/config/moisson.json` avec Lunar). Le fichier est relu tout
+seul quand tu l'enregistres.
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `rayon`, `hauteur` | 12, 3 | taille de la zone autour du point d'activation |
+| `semis`, `cacao`, `tiges`, `fruits`, `baies` | oui | familles de cultures à récolter |
+| `replanter` | oui | resemer chaque case récoltée |
+| `poudreDOs` | non | poudre d'os sur les plantes qui poussent |
+| `ramasser` | oui | aller chercher ce qui tombe |
+| `meilleurOutil` | oui | hache ou épée de la barre rapide pour les fruits et le bambou |
+| `delaiMin`, `delaiMax` | 2, 5 | ticks entre deux gestes, tirés au hasard |
+| `vitesseRegard` | 25 | vitesse maximale de la caméra, en degrés par tick |
+| `portee` | 4.0 | distance de travail (Minecraft permet 4,5) |
+| `arreterQuandFini` | non | s'arrêter quand tout est récolté au lieu d'attendre la repousse |
+| `retourAuDepart` | oui | revenir au point d'activation quand il n'y a rien à faire |
+| `arretInventairePlein`, `arretSansGraines`, `arretDegats`, `arretTeleportation` | oui | arrêts de sécurité |
+| `vieMin` | 6 | arrêt à ce niveau de vie, en demi-cœurs (0 = jamais) |
+| `rayonMonstres` | 8 | arrêt si un monstre est à moins de ce nombre de blocs (0 = jamais) |
+| `notificationBureau`, `sonArret`, `hud` | oui | notifications, son et panneau |
+
+## Compiler
+
+Il faut un JDK 25.
+
+```bash
+./gradlew build -Pminecraft_version=26.3     # build/libs/moisson-1.0.0+mc26.3.jar
+scripts/tout.sh --sans-jeu                   # toutes les versions + tests JUnit, jars dans dist/
+```
+
+Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API, dossier `compat`), et
+`src/compat/mc<mc>/` si l'API a changé.
+
+## Tests
+
+- **26 tests JUnit** sur la logique pure (sans Minecraft) :
+  - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
+    terre labourée, plusieurs buts, 400 champs tirés au hasard ;
+  - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
+    10 000 cas), la caméra, les arrêts de sécurité.
+- **Test en jeu** : un vrai client avec Moisson se connecte à un serveur dédié **sans aucun mod**.
+  - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
+    inventaire, terre labourée intacte.
+  - Croissance aléatoire coupée : seul le mod change les plantes.
+  - 14 scénarios :
+    1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
+       mûres laissées, rien ne bouge après l'arrêt ;
+    2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
+       (moyenne < 1 ms par tick, aucun tick à plus de 50 ms) ;
+    3. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    4. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    5. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    6. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    7. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    8. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    9. poudre d'os ;
+    10. barre rapide pleine, graines au fond de l'inventaire ;
+    11. aucune graine : arrêt GRAINES ;
+    12. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    13. inventaire plein : arrêt INVENTAIRE ;
+    14. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+
+```bash
+scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
+MOISSON_SCENARIOS=tiges,fruits scripts/ingame.sh 26.3   # seulement certains scénarios
+```
+
+Dernière passe complète (18/12/2026) : **les 14 scénarios passent sur 26.1.2 et sur 26.3**.
+- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 2 min 40.
+- Le coût : 0,12 à 0,14 ms par tick en moyenne, 12 ms au pire.
+
+Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le serveur de test écoute
+sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).
+
+## Attention
+
+- **Règlement du serveur** : beaucoup de serveurs interdisent les fermes automatiques et les macros, et
+  un joueur qui récolte pendant des heures en traçant des lignes parfaites se remarque. Lis le règlement
+  avant de l'utiliser ; tu risques un bannissement.
+- **Pas encore essayé sur un vrai serveur** : les tests tournent contre un serveur vanilla. Les cultures
+  personnalisées d'un plugin (métiers, plantes sur mesure) peuvent se comporter autrement. Si les
+  semis ne prennent pas, le panneau le dit (« semis refusés par le serveur »).
+- Un cactus qui retombe sur un autre cactus brûle (c'est vanilla) : une partie de cette récolte se perd.
+
+## Fonctionnement technique
+
+```
+src/main/java/fr/piwi/moisson/
+  logique/            sans Minecraft, testé par JUnit
+    Chemin            plus court chemin à pied (Dijkstra multi-buts) sur un Terrain abstrait
+    Planificateur     tâche à portée de bras (resemer > récolter > cueillir > poudre d'os), cases d'où on l'atteint
+    Tache             une chose à faire : bloc à casser/semer/cliquer, ou objet à ramasser
+    Regard            angles de caméra, pas limités par tick
+    Garde, Raison     arrêts de sécurité
+  Session             l'adaptateur Minecraft : relit la zone toutes les 10 ticks, vise, casse, sème, marche
+  Cultures            familles, maturité, graine, support et face à cliquer pour resemer
+  MoissonClient       touche, tick, panneau, commandes
+  mixin/MinecraftMixin  coupe continueAttack pendant la ferme (sinon le jeu annule la casse d'un melon)
+src/compat/mc<ver>/   les quelques appels qui changent entre 26.1.2 et 26.3
+src/gametest/         le test en jeu (client + serveur dédié)
+```
+
+- **Casser** : `MultiPlayerGameMode.startDestroyBlock`, puis `continueDestroyBlock` à chaque tick pour
+  un bloc qui ne part pas d'un coup, suivi du geste du bras. Ce sont les paquets d'un clic gauche.
+- **Semer, cueillir** : `useItemOn` sur la face du support (dessus de la terre, flanc du tronc pour le
+  cacao), comme un clic droit.
+- **Amener une graine dans la barre** : un échange (`SWAP`) dans le menu de l'inventaire, comme la
+  touche 1-9 sur une case.
+- **Marcher** : les touches avancer, sauter et s'accroupir sont pressées par le mod, la caméra tournée
+  vers la case suivante du chemin. Le terrain du chemin regarde les formes de collision : pieds et tête
+  libres, un sol dessous entre 0,5 et 1 de haut, ni eau ni bloc qui pique.
+- **Coût** : mesuré par `/moisson perf` et vérifié par le test en jeu (moins de 1 ms par tick en
+  moyenne, recherche de chemin comprise).
+
+## Licence
+
+CC0 1.0 (domaine public).

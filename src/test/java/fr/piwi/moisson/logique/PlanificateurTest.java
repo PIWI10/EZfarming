@@ -69,6 +69,31 @@ class PlanificateurTest {
 		assertFalse(Planificateur.atteint(ici, new Tache(Tache.Genre.RAMASSER, 0.5, 3.0, 0.5, 1), 0), "trop haut");
 	}
 
+	/** Rangées par carrés ou parcourues une à une : toujours la même réponse (graine fixe). */
+	@Test
+	void prochesCommeToutes() {
+		java.util.Random r = new java.util.Random(7);
+		for (int essai = 0; essai < 200; essai++) {
+			java.util.List<Tache> taches = new java.util.ArrayList<>();
+			int n = 1 + r.nextInt(60);
+			for (int i = 0; i < n; i++) {
+				int x = r.nextInt(41) - 20;
+				int z = r.nextInt(41) - 20;
+				if (r.nextBoolean()) {
+					taches.add(Tache.bloc(Tache.Genre.values()[r.nextInt(4)], x, 64 + r.nextInt(3), z));
+				} else {
+					taches.add(new Tache(Tache.Genre.RAMASSER, x + r.nextDouble(), 64 + r.nextDouble() * 2, z + r.nextDouble(), i));
+				}
+			}
+			Planificateur.Proches proches = new Planificateur.Proches(taches);
+			for (int k = 0; k < 50; k++) {
+				Chemin.Case c = new Chemin.Case(r.nextInt(51) - 25, 63 + r.nextInt(4), r.nextInt(51) - 25);
+				boolean attendu = taches.stream().anyMatch(t -> Planificateur.atteint(c, t, 3.5));
+				assertEquals(attendu, proches.atteint(c, 3.5), "case " + c);
+			}
+		}
+	}
+
 	@Test
 	void clesDeBlocDistinctes() {
 		assertEquals(Tache.cleBloc(1, 2, 3), Tache.cleBloc(1, 2, 3));

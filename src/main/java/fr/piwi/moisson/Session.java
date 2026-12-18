@@ -62,8 +62,13 @@ public final class Session {
 	/** Inventaire sans case vide et un objet sous les pieds qui ne rentre pas : plein. */
 	private static final int PLEIN_TICKS = 40;
 	private static final int SANS_GRAINES_TICKS = 60;
+	/** Pour ramasser un objet tout près ; au-delà, il ne rentre pas ou on ne l'atteint pas. */
+	private static final int APPROCHE_MAX = 60;
 	/** Viser : écart en degrés en dessous duquel on agit. */
 	private static final float VISE = 2.0f;
+
+	/** Pour les tests en jeu : chaque geste dans le journal. */
+	public static boolean trace;
 
 	private final Random random = new Random();
 	private final Garde.Etat garde = new Garde.Etat();
@@ -95,6 +100,8 @@ public final class Session {
 	private BlockState etatCasse;
 	private int pause;
 	private int restoreSlot = -1;
+	private BlockPos derniereCasse;
+	private long tickDerniereCasse;
 
 	// Marche
 	private List<Chemin.Case> chemin;
@@ -102,6 +109,9 @@ public final class Session {
 	private double meilleureDistance;
 	private int ticksSansProgres;
 	private boolean marche;
+	/** Objet au sol tout près : on marche droit dessus (le centre de la case ne suffit pas toujours). */
+	private Tache approche;
+	private int ticksApproche;
 	private int ticksPlein;
 	private int ticksSansGraines;
 
@@ -213,6 +223,7 @@ public final class Session {
 		pause = 0;
 		restoreSlot = -1;
 		chemin = null;
+		approche = null;
 		ticksPlein = 0;
 		ticksSansGraines = 0;
 		recoltes = replantees = nonConfirmees = cueillies = engrais = 0;
@@ -236,6 +247,7 @@ public final class Session {
 			mc.gameMode.stopDestroyBlock();
 		}
 		casse = null;
+		approche = null;
 		if (p != null && restoreSlot >= 0) {
 			p.getInventory().setSelectedSlot(restoreSlot);
 		}
@@ -315,6 +327,7 @@ public final class Session {
 			if (visee != null) {
 				lacher(mc);
 				chemin = null;
+				approche = null;
 				etat = "vise";
 				if (viser(p, pointVise(visee), c)) {
 					executer(mc, p, visee);
@@ -498,7 +511,9 @@ public final class Session {
 			}
 			case ENGRAIS -> {
 				InteractionHand main = prendre(mc, p, Items.BONE_MEAL);
-				if (main != null && cliquer(p, gameMode, main, pos, faceVers(p, pos), Vec3.atCenterOf(pos))) {
+				if (main != null) {
+					// Compté au clic : en 26.1.2 le client ne dit pas « consommé » pour la poudre d'os.
+					cliquer(p, gameMode, main, pos, faceVers(p, pos), Vec3.atCenterOf(pos));
 					engrais++;
 				}
 			}
@@ -544,6 +559,9 @@ public final class Session {
 			return;
 		}
 		if (++ticksCasse > maxTicksCasse || !p.isWithinBlockInteractionRange(pos, 0.5)) {
+			if (trace) {
+				MoissonClient.LOGGER.info("(moisson) casse abandonnée en {} après {} ticks", pos.toShortString(), ticksCasse);
+			}
 			mc.gameMode.stopDestroyBlock();
 			ignorees.put(Tache.cleBloc(pos.getX(), pos.getY(), pos.getZ()), tick + IGNORE_TICKS);
 			casse = null;
@@ -559,7 +577,16 @@ public final class Session {
 	}
 
 	private void casseFinie(BlockPos pos) {
-		recoltes++;
+		// Le serveur peut refuser une casse prédite par le client (le bloc revient) : refaite juste après au
+		// même endroit, elle ne compte qu'une fois.
+		if (!pos.equals(derniereCasse) || tick - tickDerniereCasse > 40) {
+			recoltes++;
+		}
+		derniereCasse = pos.immutable();
+		tickDerniereCasse = tick;
+		if (trace) {
+			MoissonClient.LOGGER.info("(moisson) récolté {} en {}", etatCasse, pos.toShortString());
+		}
 		MoissonConfig c = MoissonClient.config();
 		if (c.replanter && (familleCasse == Cultures.Famille.SEMIS || familleCasse == Cultures.Famille.CACAO)) {
 			BlockState jeune = Cultures.jeunePlante(etatCasse);
@@ -586,6 +613,9 @@ public final class Session {
 		BlockPos support = Cultures.support(pos, semis.jeune);
 		Direction face = Cultures.faceSupport(semis.jeune);
 		cliquer(p, mc.gameMode, main, support, face, pointDeFace(support, face));
+		if (trace) {
+			MoissonClient.LOGGER.info("(moisson) semé {} en {}", semis.graine, pos.toShortString());
+		}
 		semis.essais++;
 		semis.verifierA = tick + CONFIRMATION;
 	}
@@ -761,11 +791,19 @@ public final class Session {
 	}
 
 	private void marcher(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		if (approche != null) {
+			approcher(mc, p, c);
+			return;
+		}
 		if (chemin == null || etape >= chemin.size()) {
 			chemin = null;
 			if (!planifier(p, c)) {
 				lacher(mc);
 				etat = "attend";
+				return;
+			}
+			if (approche != null) {
+				approcher(mc, p, c);
 				return;
 			}
 		}
@@ -839,14 +877,8 @@ public final class Session {
 		Terrain terrain = new Terrain();
 		double portee = c.portee - 0.5;
 		if (!cibles.isEmpty()) {
-			List<Chemin.Case> trouve = Chemin.trouver(terrain, depart, cas -> {
-				for (Tache t : cibles) {
-					if (Planificateur.atteint(cas, t, portee)) {
-						return true;
-					}
-				}
-				return false;
-			}, LIMITE_CHEMIN);
+			Planificateur.Proches proches = new Planificateur.Proches(cibles);
+			List<Chemin.Case> trouve = Chemin.trouver(terrain, depart, cas -> proches.atteint(cas, portee), LIMITE_CHEMIN);
 			if (trouve != null && !trouve.isEmpty()) {
 				suivre(trouve);
 				return true;
@@ -857,10 +889,26 @@ public final class Session {
 					ignorees.put(cleIgnore(t), tick + IGNORE_TICKS);
 				}
 				taches.removeAll(cibles);
-				MoissonClient.LOGGER.info("(moisson) {} cibles hors d'atteinte à pied, ignorées 30 s", cibles.size());
+				MoissonClient.LOGGER.info("(moisson) {} cibles hors d'atteinte à pied, ignorées 30 s : {}", cibles.size(), cibles);
 			} else {
-				// Déjà à portée de tout ce qui reste (objets qu'on attend de ramasser) : rien à faire à pied.
-				return false;
+				// Déjà sur une case d'où l'on atteint quelque chose : un objet au sol, on va droit dessus.
+				Tache objet = null;
+				double meilleure = Double.MAX_VALUE;
+				for (Tache t : cibles) {
+					if (t.genre() == Tache.Genre.RAMASSER && Planificateur.atteint(depart, t, portee)) {
+						double d = p.distanceToSqr(t.x(), t.y(), t.z());
+						if (d < meilleure) {
+							meilleure = d;
+							objet = t;
+						}
+					}
+				}
+				if (objet == null) {
+					return false;
+				}
+				approche = objet;
+				ticksApproche = 0;
+				return true;
 			}
 		}
 		if (c.retourAuDepart && !ici.equals(origine)) {
@@ -872,6 +920,41 @@ public final class Session {
 			}
 		}
 		return false;
+	}
+
+	/** Les derniers pas jusqu'à un objet au sol, accroupi (pas de chute dans l'eau d'à côté). */
+	private void approcher(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		Tache t = approche;
+		net.minecraft.world.entity.Entity e = monde.getEntity((int) t.cle());
+		if (e == null || !e.isAlive()) {
+			// Ramassé (ou disparu) : on passe à la suite.
+			approche = null;
+			lacher(mc);
+			return;
+		}
+		if (++ticksApproche > APPROCHE_MAX) {
+			approche = null;
+			lacher(mc);
+			if (c.arretInventairePlein && p.getInventory().getFreeSlot() < 0) {
+				arreter(mc, Raison.INVENTAIRE);
+				return;
+			}
+			ignorees.put(cleIgnore(t), tick + IGNORE_TICKS);
+			taches.remove(t);
+			return;
+		}
+		etat = "marche";
+		double dx = e.getX() - p.getX();
+		double dz = e.getZ() - p.getZ();
+		marche = true;
+		mc.options.keyShift.setDown(true);
+		if (dx * dx + dz * dz < 0.04) {
+			mc.options.keyUp.setDown(false);
+			return;
+		}
+		float lacet = Regard.lacet(dx, dz);
+		p.setYRot(Regard.approcher(p.getYRot(), lacet, 35f));
+		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 	}
 
 	private void suivre(List<Chemin.Case> nouveau) {

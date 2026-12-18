@@ -18,6 +18,13 @@ public final class Perf {
 		nombre++;
 	}
 
+	/** Repart de zéro (pour mesurer un moment précis). */
+	public synchronized void remettreAZero() {
+		somme = 0;
+		max = 0;
+		nombre = 0;
+	}
+
 	public synchronized long nombre() {
 		return nombre;
 	}

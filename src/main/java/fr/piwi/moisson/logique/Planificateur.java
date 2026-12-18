@@ -1,6 +1,10 @@
 package fr.piwi.moisson.logique;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -10,8 +14,11 @@ import java.util.function.Predicate;
 public final class Planificateur {
 	/** Hauteur des yeux au-dessus des pieds, debout. */
 	public static final double YEUX = 1.62;
-	/** Un objet est ramassé quand il touche la boîte du joueur élargie de 1 bloc (0,5 en hauteur). */
-	static final double RAMASSAGE = 1.0;
+	/**
+	 * Un objet est ramassé quand il touche la boîte du joueur (0,6 de large) élargie de 1 bloc : jusqu'à
+	 * 1,3 bloc du centre. Un peu moins, pour la marge : un objet tombé dans l'eau voisine reste à portée.
+	 */
+	static final double RAMASSAGE = 1.25;
 
 	private Planificateur() {
 	}
@@ -65,5 +72,43 @@ public final class Planificateur {
 		double dx = t.x() - cx;
 		double dz = t.z() - cz;
 		return dx * dx + dz * dz <= RAMASSAGE * RAMASSAGE && t.y() >= c.y() - 0.5 && t.y() <= c.y() + 1.5;
+	}
+
+	/**
+	 * Les tâches rangées par carrés de 4 × 4 blocs : la recherche de chemin demande pour chaque case
+	 * explorée « atteint-on une tâche d'ici ? » ; on ne regarde que les carrés voisins, pas toute la ferme
+	 * (25 × 25 plantes mûres × des milliers de cases, sinon).
+	 */
+	public static final class Proches {
+		private final Map<Long, List<Tache>> carres = new HashMap<>();
+
+		public Proches(Collection<Tache> taches) {
+			for (Tache t : taches) {
+				carres.computeIfAbsent(cle(t.bx() >> 2, t.bz() >> 2), k -> new ArrayList<>()).add(t);
+			}
+		}
+
+		private static long cle(int cx, int cz) {
+			return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+		}
+
+		/** Depuis la case {@code c}, une des tâches se fait-elle ? Même réponse que {@link #atteint} sur toutes. */
+		public boolean atteint(Chemin.Case c, double portee) {
+			int r = (int) Math.ceil(Math.max(portee, RAMASSAGE)) + 1;
+			for (int cx = (c.x() - r) >> 2; cx <= (c.x() + r) >> 2; cx++) {
+				for (int cz = (c.z() - r) >> 2; cz <= (c.z() + r) >> 2; cz++) {
+					List<Tache> liste = carres.get(cle(cx, cz));
+					if (liste == null) {
+						continue;
+					}
+					for (Tache t : liste) {
+						if (Planificateur.atteint(c, t, portee)) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
 	}
 }
