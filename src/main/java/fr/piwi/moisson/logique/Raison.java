@@ -11,7 +11,9 @@ public enum Raison {
 	MORT("moisson.stop.mort", true),
 	DECONNEXION("moisson.stop.deconnexion", false),
 	GRAINES("moisson.stop.graines", true),
-	FINI("moisson.stop.fini", true);
+	FINI("moisson.stop.fini", true),
+	/** Un rangement a raté et la shulker n'a pas pu être reprise : on s'arrête là, sans l'abandonner. */
+	SHULKER("moisson.stop.shulker", true);
 
 	private final String cle;
 	private final boolean prevenir;

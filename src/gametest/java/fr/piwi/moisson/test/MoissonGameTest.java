@@ -113,6 +113,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("plein", this::inventairePlein);
 			scenario("shulker", this::rangementShulker);
 			scenario("journal", this::journalEtEtat);
+			scenario("shulkercoupee", this::shulkerInterrompue);
 			scenario("reglages", this::ecranDeReglages);
 			scenario("arrets", this::arrets);
 			if (SCENARIOS.isEmpty()) {
@@ -748,6 +749,49 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(!posee, "une shulker est restée posée");
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK rangement en shulker ({} blés dedans)", bleDansShulker);
+	}
+
+	/**
+	 * Un coup reçu pendant le rangement, la shulker posée : arrêt DÉGÂTS, et le message dit où elle est
+	 * restée (on ne la perd pas de vue).
+	 */
+	private void shulkerInterrompue() {
+		int ox = 680;
+		terrain(ox);
+		cmd(String.format("fill %d %d -1 %d %d 1 farmland[moisture=7]", ox - 1, SOL, ox + 1, SOL));
+		setblock(new BlockPos(ox, SOL, 0), "water");
+		for (int x = ox - 1; x <= ox + 1; x++) {
+			for (int z = -1; z <= 1; z++) {
+				if (x != ox || z != 0) {
+					setblock(new BlockPos(x, PIEDS, z), "wheat[age=7]");
+				}
+			}
+		}
+		preparer(ox, 3, "shulker_box");
+		cmd("give @p stone " + 64 * 33);
+		ctx.waitTicks(10);
+		activer();
+		BlockPos[] posee = {null};
+		for (int t = 0; t < 4800 && posee[0] == null && session().isActive(); t++) {
+			ctx.waitTicks(1);
+			posee[0] = server.computeOnServer(srv -> {
+				for (BlockPos pos : BlockPos.betweenClosed(ox - 4, PIEDS, -4, ox + 4, PIEDS + 1, 5)) {
+					if (srv.overworld().getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
+						return pos.immutable();
+					}
+				}
+				return null;
+			});
+		}
+		check(posee[0] != null, "la shulker n'a jamais été posée (" + session().derniereRaison() + ")");
+		cmd("damage @p 2 minecraft:generic");
+		attendre(() -> !session().isActive(), 60, "arrêt pendant le rangement");
+		check(session().derniereRaison() == Raison.DEGATS, "arrêt " + session().derniereRaison());
+		String attendu = posee[0].getX() + " " + posee[0].getY() + " " + posee[0].getZ();
+		check(session().detailArret().contains(attendu), "le message ne dit pas où est la shulker : « " + session().detailArret() + " » (" + attendu + ")");
+		MoissonClient.LOGGER.info("[test] OK shulker interrompue : {}", session().detailArret());
+		setblock(posee[0], "air");
+		cmd("kill @e[type=item]");
 	}
 
 	/** La session qui vient de finir est dans le journal, et l'état pour le widget dit « arrêtée ». */

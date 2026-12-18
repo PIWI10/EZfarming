@@ -118,6 +118,19 @@ class HumainTest {
 	}
 
 	@Test
+	void rotationsAuPasDeLaSouris() {
+		// Sensibilité 100 % (0,5 dans le jeu) : (0,5 × 0,6 + 0,2)³ × 8 × 0,15 = 0,15°.
+		assertEquals(0.15, Souris.pas(0.5), 1e-9);
+		double pas = Souris.pas(0.37);
+		for (float ecart : new float[] {0.01f, 0.4f, 7.3f, -12.9f, 25f}) {
+			float r = Souris.arrondir(ecart, pas);
+			double points = r / pas;
+			assertEquals(Math.round(points), points, 1e-4, "pas un nombre entier de points : " + r);
+			assertTrue(Math.abs(r - ecart) <= pas / 2 + 1e-6, "trop loin : " + ecart + " → " + r);
+		}
+	}
+
+	@Test
 	void suitLaRangeeDevantPlutotQueDerriere() {
 		// Joueur en (0.4, 0.5) regardant vers +X ; une plante juste devant, une juste derrière (plus proche).
 		Tache devant = Tache.bloc(Tache.Genre.RECOLTER, 1, 0, 0);

@@ -90,5 +90,7 @@
 	"moisson.config.notificationBureau": "Desktop notification",
 	"moisson.config.notificationBureau.aide": "notify-send when the farm stops by itself.",
 	"moisson.config.sonArret": "Sound when stopping",
-	"moisson.config.hud": "Panel"
+	"moisson.config.hud": "Panel",
+	"moisson.stop.shulker": "Moisson: the shulker could not be picked back up, farm stopped (%s harvested, %s replanted)",
+	"moisson.detail.shulker": "shulker left at %s %s %s"
 }

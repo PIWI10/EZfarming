@@ -42,7 +42,10 @@ paquets d'un joueur qui casse et clique à la main.
   - plus de graines pour resemer ;
   - dégâts, vie basse, monstre proche, mort ;
   - téléportation ou changement de monde, déconnexion ;
+  - une shulker qui n'a pas pu être reprise (le message dit où elle est) ;
   - en option, « tout est récolté ».
+  Si l'arrêt tombe pendant un rangement, le message (chat, notification, widget) donne la position de
+  la shulker restée posée.
 - **Gestes humains** (voir [Humanisation](#humanisation)) : caméra qui ralentit en arrivant sur un
   point au hasard de la plante, clic là où le viseur touche vraiment, rythme en cloche, rangées suivies
   dans l'ordre, chemin en ligne droite, regard qui varie, caméra vivante quand il attend.
@@ -71,6 +74,8 @@ Ce qu'un administrateur ou un anti-triche peut observer, rendu plus humain :
 | marche de case en case, regard fixé à 30° vers le bas | **chemin lissé en ligne droite** (le corps entier passe), arrêt à une distance qui varie, **regard qui change** de temps en temps |
 | retour pile sur le bloc de départ, immobile | retour **près** du départ, et **caméra vivante** pendant l'attente (comme Hameçon, ±0,75°) |
 | cacao visé à travers le tronc | il se place **du bon côté** du tronc |
+| angles quelconques | chaque rotation est un **nombre entier de « points » de souris** à ta sensibilité : (sensibilité × 0,6 + 0,2)³ × 8 × 0,15°, comme une vraie souris (certains anti-triche mesurent ce pas) |
+| marche qui frôle les buissons | **garde-fou** : il n'avance jamais si son corps, un demi-bloc plus loin, toucherait un buisson de baies ou un cactus |
 
 Ça réduit la signature, ça ne rend pas le mod invisible : un joueur qui récolte pendant des heures
 reste repérable.
@@ -162,7 +167,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
 
 ## Tests
 
-- **44 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
+- **46 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
   - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
     terre labourée, plusieurs buts, 400 champs tirés au hasard ;
   - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
@@ -177,7 +182,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 20 scénarios, joués avec les gestes humains par défaut :
+  - 21 scénarios, joués avec les gestes humains par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
@@ -200,9 +205,10 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
     16. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
         terre ni oubliée dans le monde ;
     17. journal des sessions et état pour le widget ;
-    18. écran de réglages par `/moisson reglages` et par Mod Menu ;
-    19. inventaire plein sans shulker : arrêt INVENTAIRE ;
-    20. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+    18. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
+    19. écran de réglages par `/moisson reglages` et par Mod Menu ;
+    20. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    21. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
@@ -211,7 +217,7 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière passe complète (18/12/2026, 1.1.0 avec les gestes humains par défaut) : **les 20 scénarios
+Dernière passe complète (19/12/2026, 1.1.0 avec les gestes humains par défaut) : **les 21 scénarios
 passent sur 26.1.2 et sur 26.3**.
 - La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 5 min environ (2 min 40 avant
   l'humanisation : le prix de gestes moins mécaniques), caméra jamais à plus de 25° par tick.
@@ -239,9 +245,17 @@ src/main/java/fr/piwi/moisson/
     Chemin            plus court chemin à pied (Dijkstra multi-buts) sur un Terrain abstrait
     Planificateur     tâche à portée de bras (resemer > récolter > cueillir > poudre d'os), cases d'où on l'atteint
     Tache             une chose à faire : bloc à casser/semer/cliquer, ou objet à ramasser
-    Regard            angles de caméra, pas limités par tick
+    Regard            angles de caméra
+    Visee             visée qui ralentit en arrivant, points au hasard sur la cible
+    Souris            pas d'un « point » de souris à la sensibilité du joueur
+    Rythme            délais en cloche, petites hésitations, jamais de pause
+    RegardVivant      caméra vivante pendant l'attente
+    Dechargement      machine à états du rangement en shulker
     Garde, Raison     arrêts de sécurité
-  Session             l'adaptateur Minecraft : relit la zone toutes les 10 ticks, vise, casse, sème, marche
+  Session             l'adaptateur Minecraft : relit la zone toutes les 10 ticks, vise (rayon), casse, sème, marche
+  Rangement           la shulker : emplacement sûr, pose, transfert, casse, ramassage
+  Fichiers, Rapport   journal des sessions et état pour le widget (écrits hors du thread de rendu)
+  reglages/           écran Cloth Config (Mod Menu, /moisson reglages)
   Cultures            familles, maturité, graine, support et face à cliquer pour resemer
   MoissonClient       touche, tick, panneau, commandes
   mixin/MinecraftMixin  coupe continueAttack pendant la ferme (sinon le jeu annule la casse d'un melon)

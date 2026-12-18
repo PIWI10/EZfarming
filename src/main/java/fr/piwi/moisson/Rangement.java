@@ -63,6 +63,19 @@ final class Rangement {
 		return emplacement;
 	}
 
+	int shulkersAvant() {
+		return shulkersAvant;
+	}
+
+	/** Où est la shulker si elle n'est pas dans l'inventaire : posée à son emplacement, ou tombée au sol. Null sinon. */
+	BlockPos shulkerLaissee(LocalPlayer p) {
+		if (emplacement != null && p.level().getBlockState(emplacement).getBlock() instanceof ShulkerBoxBlock) {
+			return emplacement;
+		}
+		ItemEntity auSol = shulkerAuSol(p);
+		return auSol == null ? null : auSol.blockPosition();
+	}
+
 	// --- Ce qu'on range ---
 
 	static boolean estShulker(ItemStack stack) {
@@ -274,8 +287,7 @@ final class Rangement {
 		float tangage = Regard.tangage(point.x - yeux.x, point.y - yeux.y, point.z - yeux.z);
 		if (!Visee.arrive(p.getYRot(), p.getXRot(), lacet, tangage)) {
 			float[] r = session.geste().pas(p.getYRot(), p.getXRot(), lacet, tangage, MoissonClient.config().vitesseRegard);
-			p.setYRot(r[0]);
-			p.setXRot(r[1]);
+			session.tourner(p, r[0], r[1]);
 			arriveA = -1;
 			return null;
 		}
@@ -322,8 +334,7 @@ final class Rangement {
 		}
 		float lacet = Regard.lacet(dx, dz);
 		float[] r = session.geste().pas(p.getYRot(), p.getXRot(), lacet, 35f, 20f);
-		p.setYRot(r[0]);
-		p.setXRot(r[1]);
+		session.tourner(p, r[0], r[1]);
 		mc.options.keyShift.setDown(true);
 		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 		marche = true;

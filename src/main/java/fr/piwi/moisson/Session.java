@@ -96,6 +96,8 @@ public final class Session {
 	private final Rangement rangement = new Rangement(this);
 	/** Un rangement a raté : pas d'autre essai pendant cette session (on ne pose pas dix shulkers). */
 	private boolean rangementHS;
+	/** Ce qu'il faut savoir en plus à l'arrêt (où est restée une shulker), null sinon. */
+	private Component detailArret;
 	/** Les graines (on en garde sur soi pour resemer ; le surplus va dans la shulker). */
 	private static final java.util.Set<Item> GRAINES = java.util.Set.of(Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO,
 			Items.BEETROOT_SEEDS, Items.NETHER_WART, Items.COCOA_BEANS);
@@ -106,6 +108,8 @@ public final class Session {
 	/** Distance à laquelle on considère l'étape atteinte, tirée à chaque étape. */
 	private double seuilEtape = 0.3;
 	private boolean vivantAncre;
+	private float vivantLacet;
+	private float vivantTangage;
 	/** Le point visé sur la cible en cours (au hasard sur la plante, jamais deux fois le même). */
 	private Vec3 pointVise;
 	/** Tick où la caméra est arrivée sur le point ; on agit au tick suivant (le serveur a l'orientation). */
@@ -301,6 +305,7 @@ public final class Session {
 		retour = null;
 		rangementHS = false;
 		masquees.clear();
+		detailArret = null;
 		recentes.clear();
 		butin.clear();
 		inventairePrecedent.clear();
@@ -327,6 +332,12 @@ public final class Session {
 		}
 		casse = null;
 		approche = null;
+		if (p != null && rangement.enCours()) {
+			BlockPos laissee = rangement.shulkerLaissee(p);
+			if (laissee != null && detailArret == null) {
+				detailArret = Component.translatable("moisson.detail.shulker", laissee.getX(), laissee.getY(), laissee.getZ());
+			}
+		}
 		rangement.interrompre(mc, p);
 		if (p != null && restoreSlot >= 0) {
 			p.getInventory().setSelectedSlot(restoreSlot);
@@ -338,7 +349,7 @@ public final class Session {
 		MoissonClient.LOGGER.info("(moisson) Ferme auto arrêtée ({}) : {} récoltes, {} replantées, {} non confirmées",
 				raison, recoltes, replantees, nonConfirmees);
 		if (p != null) {
-			Component message = Component.translatable(raison.cle(), recoltes, replantees);
+			Component message = messageArret(raison);
 			p.sendOverlayMessage(message);
 			if (raison.prevenir()) {
 				p.sendSystemMessage(message);
@@ -350,7 +361,7 @@ public final class Session {
 				Compat.sonArret(mc);
 			}
 			if (c.notificationBureau) {
-				Notification.bureau("Moisson", Component.translatable(raison.cle(), recoltes, replantees).getString());
+				Notification.bureau("Moisson", messageArret(raison).getString());
 			}
 		}
 	}
@@ -399,7 +410,7 @@ public final class Session {
 	private void ecrireEtat(Minecraft mc, Raison raison) {
 		Fichiers.ecrireEtat(Fichiers.etat(mc.gameDirectory.toPath()), new Rapport.Etat(1, active, System.currentTimeMillis(), debutMs,
 				serveur, etat, recoltes, replantees, aSemer.size(), nonConfirmees, recoltesRefusees, cueillies, engrais, parHeure(),
-				Rapport.raison(raison), raison == null ? null : Component.translatable(raison.cle(), recoltes, replantees).getString(),
+				Rapport.raison(raison), raison == null ? null : messageArret(raison).getString(),
 				shulkersRemplis, Rapport.butinLisible(butin)));
 	}
 
@@ -417,6 +428,20 @@ public final class Session {
 			return mc.getCurrentServer().ip;
 		}
 		return mc.hasSingleplayerServer() ? "solo" : "?";
+	}
+
+	/** Le message d'arrêt, avec la position de la shulker si elle est restée dehors. */
+	private Component messageArret(Raison raison) {
+		net.minecraft.network.chat.MutableComponent m = Component.translatable(raison.cle(), recoltes, replantees);
+		if (detailArret != null) {
+			m.append(" — ").append(detailArret);
+		}
+		return m;
+	}
+
+	/** Pour les tests : le détail du dernier arrêt (position de la shulker), "" s'il n'y en a pas. */
+	public String detailArret() {
+		return detailArret == null ? "" : detailArret.getString();
 	}
 
 	/** Le jeu se ferme : on relâche tout. */
@@ -459,6 +484,15 @@ public final class Session {
 				} else {
 					rangementHS = true;
 					MoissonClient.LOGGER.info("(moisson) Rangement en shulker raté (étape {}, échec à {})", fini.etape(), fini.echecA());
+					// La shulker n'est pas revenue : on s'arrête en disant où elle est, plutôt que partir sans elle.
+					if (Rangement.compterShulkers(p.getInventory()) < rangement.shulkersAvant()) {
+						BlockPos laissee = rangement.shulkerLaissee(p);
+						if (laissee != null) {
+							detailArret = Component.translatable("moisson.detail.shulker", laissee.getX(), laissee.getY(), laissee.getZ());
+						}
+						arreter(mc, Raison.SHULKER);
+						return;
+					}
 				}
 				suivreButin(p);
 			}
@@ -736,8 +770,7 @@ public final class Session {
 		float[] angles = angles(p, pointVise);
 		if (!Visee.arrive(p.getYRot(), p.getXRot(), angles[0], angles[1])) {
 			float[] r = geste.pas(p.getYRot(), p.getXRot(), angles[0], angles[1], c.vitesseRegard);
-			p.setYRot(r[0]);
-			p.setXRot(r[1]);
+			tourner(p, r[0], r[1]);
 			arriveA = -1;
 			return;
 		}
@@ -802,6 +835,18 @@ public final class Session {
 		taches.remove(t);
 		visee = null;
 		pointVise = null;
+	}
+
+	/**
+	 * Tourne la caméra vers (lacet, tangage) comme une souris : l'écart est arrondi à un nombre entier de
+	 * « points » de souris, à la sensibilité du joueur (voir Souris). Toutes les rotations passent ici.
+	 */
+	void tourner(LocalPlayer p, float lacet, float tangage) {
+		double pas = fr.piwi.moisson.logique.Souris.pas(Minecraft.getInstance().options.sensitivity().get());
+		float dl = fr.piwi.moisson.logique.Souris.arrondir(Regard.ecart(p.getYRot(), lacet), pas);
+		float dt = fr.piwi.moisson.logique.Souris.arrondir(Math.clamp(tangage, -90f, 90f) - p.getXRot(), pas);
+		p.setYRot(p.getYRot() + dl);
+		p.setXRot(Math.clamp(p.getXRot() + dt, -90f, 90f));
 	}
 
 	/** Lacet et tangage pour regarder ce point depuis les yeux. */
@@ -952,8 +997,7 @@ public final class Session {
 			float[] a = angles(p, pointVise);
 			float[] r = geste.pas(p.getYRot(), p.getXRot(), a[0] + (random.nextFloat() - 0.5f) * 0.6f,
 					a[1] + (random.nextFloat() - 0.5f) * 0.4f, MoissonClient.config().vitesseRegard);
-			p.setYRot(r[0]);
-			p.setXRot(r[1]);
+			tourner(p, r[0], r[1]);
 		}
 		if (mc.gameMode.continueDestroyBlock(pos, faceCasse)) {
 			Compat.afterMiningTick(monde, p, pos, faceCasse);
@@ -1237,8 +1281,7 @@ public final class Session {
 		}
 		float lacet = Regard.lacet(dx, dz);
 		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
-		p.setYRot(r[0]);
-		p.setXRot(r[1]);
+		tourner(p, r[0], r[1]);
 		boolean aligne = Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f;
 		// Garde-fou : le corps, un demi-bloc plus loin dans le sens de la marche, toucherait un buisson de
 		// baies ou un cactus → on n'avance pas (l'étape est atteinte si on y est presque).
@@ -1272,11 +1315,15 @@ public final class Session {
 		}
 		if (!vivantAncre) {
 			vivant.ancrer(p.getYRot(), p.getXRot());
+			vivantLacet = p.getYRot();
+			vivantTangage = p.getXRot();
 			vivantAncre = true;
 		}
-		float[] a = vivant.tick(p.getYRot(), p.getXRot(), c.amplitudeCamera);
-		p.setYRot(a[0]);
-		p.setXRot(a[1]);
+		// La caméra vivante suit sa propre trajectoire ; le joueur s'en approche au pas de la souris.
+		float[] a = vivant.tick(vivantLacet, vivantTangage, c.amplitudeCamera);
+		vivantLacet = a[0];
+		vivantTangage = a[1];
+		tourner(p, a[0], a[1]);
 	}
 
 	private boolean presDUnTrou(Chemin.Case c) {
@@ -1417,8 +1464,7 @@ public final class Session {
 		}
 		float lacet = Regard.lacet(dx, dz);
 		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
-		p.setYRot(r[0]);
-		p.setXRot(r[1]);
+		tourner(p, r[0], r[1]);
 		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 	}
 

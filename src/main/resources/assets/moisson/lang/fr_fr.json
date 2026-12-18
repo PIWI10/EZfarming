@@ -90,5 +90,7 @@
 	"moisson.config.notificationBureau": "Notification sur le bureau",
 	"moisson.config.notificationBureau.aide": "notify-send quand la ferme s'arrête toute seule.",
 	"moisson.config.sonArret": "Son à l'arrêt",
-	"moisson.config.hud": "Panneau"
+	"moisson.config.hud": "Panneau",
+	"moisson.stop.shulker": "Moisson : la shulker n'a pas pu être reprise, ferme coupée (%s récoltes, %s replantées)",
+	"moisson.detail.shulker": "shulker restée en %s %s %s"
 }
