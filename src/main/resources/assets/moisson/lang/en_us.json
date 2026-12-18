@@ -17,6 +17,7 @@
 	"moisson.hud.recoltes": "Harvested: %s",
 	"moisson.hud.replantees": "Replanted: %s (%s to replant)",
 	"moisson.hud.non_confirmees": "%s plantings refused by the server",
+	"moisson.hud.refusees": "%s harvests undone by the server (spots left alone for 5 min)",
 	"moisson.hud.cueillies": "Bushes picked: %s",
 	"moisson.hud.engrais": "Bone meal: %s",
 	"moisson.hud.hors": "%s out of reach on foot",

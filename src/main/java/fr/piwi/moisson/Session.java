@@ -64,6 +64,11 @@ public final class Session {
 	private static final int SANS_GRAINES_TICKS = 60;
 	/** Pour ramasser un objet tout près ; au-delà, il ne rentre pas ou on ne l'atteint pas. */
 	private static final int APPROCHE_MAX = 60;
+	/** Une plante de nouveau mûre moins de ce délai après sa récolte (sans semis entre deux) : refusée. */
+	private static final int REFUS_DELAI = 60;
+	private static final int REFUS_MAX = 3;
+	/** Une case refusée REFUS_MAX fois est laissée 5 minutes. */
+	private static final int REFUS_IGNORE = 6000;
 	/** Viser : écart en degrés en dessous duquel on agit. */
 	private static final float VISE = 2.0f;
 
@@ -102,6 +107,13 @@ public final class Session {
 	private int restoreSlot = -1;
 	private BlockPos derniereCasse;
 	private long tickDerniereCasse;
+	/**
+	 * Récoltes récentes pas encore resemées : position → {tick de la récolte, refus déjà vus}. Une plante
+	 * de nouveau mûre juste après, sans qu'on ait semé, c'est le serveur qui a annulé la récolte (plugin,
+	 * zone protégée) : au bout de REFUS_MAX, on laisse la case tranquille un long moment.
+	 */
+	private final Map<Long, long[]> recentes = new HashMap<>();
+	private int recoltesRefusees;
 
 	// Marche
 	private List<Chemin.Case> chemin;
@@ -173,6 +185,10 @@ public final class Session {
 		return aSemer.size();
 	}
 
+	public int recoltesRefusees() {
+		return recoltesRefusees;
+	}
+
 	public int horsDAtteinte() {
 		return (int) ignorees.values().stream().filter(t -> t > tick).count();
 	}
@@ -226,7 +242,8 @@ public final class Session {
 		approche = null;
 		ticksPlein = 0;
 		ticksSansGraines = 0;
-		recoltes = replantees = nonConfirmees = cueillies = engrais = 0;
+		recoltes = replantees = nonConfirmees = cueillies = engrais = recoltesRefusees = 0;
+		recentes.clear();
 		butin.clear();
 		inventairePrecedent.clear();
 		compterInventaire(p, inventairePrecedent);
@@ -394,7 +411,7 @@ public final class Session {
 						continue;
 					}
 					Tache t = null;
-					if (Cultures.mure(level, pos, s, f)) {
+					if (Cultures.mure(level, pos, s, f) && !refusee(pos)) {
 						t = Tache.bloc(f == Cultures.Famille.BAIES ? Tache.Genre.CUEILLIR : Tache.Genre.RECOLTER, x, y, z);
 					} else if (engraisDispo && Cultures.aEngraisser(s)) {
 						t = Tache.bloc(Tache.Genre.ENGRAIS, x, y, z);
@@ -405,6 +422,7 @@ public final class Session {
 				}
 			}
 		}
+		recentes.values().removeIf(r -> tick - r[0] > 4L * REFUS_DELAI);
 		for (Semis semis : aSemer.values()) {
 			Tache t = Tache.bloc(Tache.Genre.REPLANTER, semis.pos.getX(), semis.pos.getY(), semis.pos.getZ());
 			if (semis.verifierA == 0 && !ignoree(t)) {
@@ -420,6 +438,35 @@ public final class Session {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Cette plante mûre vient-elle d'être récoltée par nous, sans semis depuis ? Alors le serveur a annulé
+	 * la récolte : on compte, et au bout de REFUS_MAX fois on laisse la case de côté.
+	 */
+	private boolean refusee(BlockPos pos) {
+		long cle = pos.asLong();
+		long[] r = recentes.get(cle);
+		if (r == null || tick - r[0] > REFUS_DELAI) {
+			return false;
+		}
+		r[1]++;
+		r[0] = Long.MAX_VALUE / 2;
+		if (r[1] < REFUS_MAX) {
+			MoissonClient.LOGGER.info("(moisson) Récolte annulée par le serveur en {} ({}/{})", pos.toShortString(), r[1], REFUS_MAX);
+			return false;
+		}
+		recentes.remove(cle);
+		recoltesRefusees++;
+		ignorees.put(Tache.cleBloc(pos.getX(), pos.getY(), pos.getZ()), tick + REFUS_IGNORE);
+		MoissonClient.LOGGER.info("(moisson) Récolte refusée {} fois en {} : case laissée 5 min", REFUS_MAX, pos.toShortString());
+		return true;
+	}
+
+	/** Une récolte (ou cueillette) vient d'être faite ici : on surveille qu'elle n'est pas annulée. */
+	private void noterRecolte(BlockPos pos) {
+		long[] r = recentes.computeIfAbsent(pos.asLong(), k -> new long[2]);
+		r[0] = tick;
 	}
 
 	private boolean ignoree(Tache t) {
@@ -508,6 +555,7 @@ public final class Session {
 				if (cliquer(p, gameMode, main, pos, faceVers(p, pos), Vec3.atCenterOf(pos))) {
 					cueillies++;
 				}
+				noterRecolte(pos);
 			}
 			case ENGRAIS -> {
 				InteractionHand main = prendre(mc, p, Items.BONE_MEAL);
@@ -584,6 +632,7 @@ public final class Session {
 		}
 		derniereCasse = pos.immutable();
 		tickDerniereCasse = tick;
+		noterRecolte(pos);
 		if (trace) {
 			MoissonClient.LOGGER.info("(moisson) récolté {} en {}", etatCasse, pos.toShortString());
 		}
@@ -616,6 +665,8 @@ public final class Session {
 		if (trace) {
 			MoissonClient.LOGGER.info("(moisson) semé {} en {}", semis.graine, pos.toShortString());
 		}
+		// Semé : si la plante redevient mûre (poudre d'os), ce n'est pas un refus du serveur.
+		recentes.remove(pos.asLong());
 		semis.essais++;
 		semis.verifierA = tick + CONFIRMATION;
 	}

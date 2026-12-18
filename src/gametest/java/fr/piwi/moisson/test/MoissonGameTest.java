@@ -90,6 +90,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("inventaire", this::grainesDansLInventaire);
 			scenario("sansgraines", this::sansGraines);
 			scenario("terre", this::terreRetournee);
+			scenario("refus", this::recolteAnnulee);
+			scenario("semisrefuse", this::semisRefuse);
 			scenario("plein", this::inventairePlein);
 			scenario("arrets", this::arrets);
 			if (SCENARIOS.isEmpty()) {
@@ -518,6 +520,76 @@ public class MoissonGameTest implements FabricClientGameTest {
 			regle(GameRules.BLOCK_DROPS, true);
 		}
 		MoissonClient.LOGGER.info("[test] OK terre retournée");
+	}
+
+	/**
+	 * Un plugin qui annule la récolte (le blé revient mûr aussitôt) : le mod essaie 3 fois puis laisse la
+	 * case tranquille, sans s'arrêter ni s'acharner.
+	 */
+	private void recolteAnnulee() {
+		int ox = 560;
+		terrain(ox);
+		setblock(new BlockPos(ox, SOL, 0), "farmland[moisture=7]");
+		setblock(new BlockPos(ox + 1, SOL, 0), "water");
+		BlockPos ble = new BlockPos(ox, PIEDS, 0);
+		setblock(ble, "wheat[age=7]");
+		preparer(ox, 3, null);
+		regle(GameRules.BLOCK_DROPS, false);
+		try {
+			activer();
+			int restaurations = 0;
+			int dernier = 0;
+			for (int t = 0; t < 600; t++) {
+				ctx.waitTicks(1);
+				if (age(ble) != 7) {
+					setblock(ble, "wheat[age=7]");
+					restaurations++;
+					dernier = t;
+				}
+			}
+			MoissonClient.LOGGER.info("[test] récolte annulée {} fois, dernière au tick {}, refusées : {}", restaurations, dernier, session().recoltesRefusees());
+			check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+			check(session().recoltesRefusees() == 1, "récoltes refusées : " + session().recoltesRefusees());
+			check(restaurations >= 3 && restaurations <= 4, "s'acharne ou abandonne trop tôt : " + restaurations + " récoltes annulées");
+			check(dernier < 400, "encore une récolte au tick " + dernier);
+			desactiver();
+		} finally {
+			regle(GameRules.BLOCK_DROPS, true);
+		}
+		MoissonClient.LOGGER.info("[test] OK récolte annulée par le serveur");
+	}
+
+	/** Un plugin qui refuse le semis (la jeune pousse disparaît) : 3 essais, puis « semis refusé » au panneau. */
+	private void semisRefuse() {
+		int ox = 600;
+		terrain(ox);
+		setblock(new BlockPos(ox, SOL, 0), "farmland[moisture=7]");
+		setblock(new BlockPos(ox + 1, SOL, 0), "water");
+		BlockPos ble = new BlockPos(ox, PIEDS, 0);
+		setblock(ble, "wheat[age=7]");
+		preparer(ox, 3, "wheat_seeds 10");
+		regle(GameRules.BLOCK_DROPS, false);
+		try {
+			activer();
+			int refus = 0;
+			for (int t = 0; t < 600; t++) {
+				ctx.waitTicks(1);
+				if (bloc(ble).getBlock() == Blocks.WHEAT && age(ble) == 0) {
+					setblock(ble, "air");
+					refus++;
+				}
+			}
+			MoissonClient.LOGGER.info("[test] semis refusé {} fois, non confirmés : {}", refus, session().nonConfirmees());
+			check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+			check(refus == 3, refus + " semis tentés au lieu de 3");
+			check(session().nonConfirmees() == 1, "semis non confirmés : " + session().nonConfirmees());
+			check(compterServeur("wheat_seeds") == 10 - refus, "graines : " + compterServeur("wheat_seeds"));
+			check(session().aResemer() == 0, "semis encore en attente");
+			desactiver();
+		} finally {
+			regle(GameRules.BLOCK_DROPS, true);
+		}
+		MoissonClient.LOGGER.info("[test] OK semis refusé par le serveur");
 	}
 
 	/** Inventaire plein de pierre : la récolte reste au sol, arrêt INVENTAIRE. */

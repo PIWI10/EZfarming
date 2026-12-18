@@ -17,6 +17,7 @@
 	"moisson.hud.recoltes": "Récoltes : %s",
 	"moisson.hud.replantees": "Replantées : %s (%s à resemer)",
 	"moisson.hud.non_confirmees": "%s semis refusés par le serveur",
+	"moisson.hud.refusees": "%s récoltes annulées par le serveur (cases laissées 5 min)",
 	"moisson.hud.cueillies": "Buissons cueillis : %s",
 	"moisson.hud.engrais": "Poudre d'os : %s",
 	"moisson.hud.hors": "%s hors d'atteinte à pied",

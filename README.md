@@ -27,6 +27,9 @@ paquets d'un joueur qui casse et clique à la main.
 - **Semis vérifiés** : chaque semis est contrôlé 1,5 s plus tard. Si le serveur l'a refusé (plugin,
   protection de zone), il réessaie 3 fois, puis le panneau l'affiche en orange (« semis refusés par le
   serveur »).
+- **Récoltes annulées par le serveur** : si une plante revient mûre juste après la récolte (un plugin
+  ou une zone protégée l'a remise), il essaie 3 fois, puis laisse la case 5 minutes. Le panneau
+  l'affiche, et il ne s'acharne pas sur une ferme qui n'est pas la tienne.
 - **Graines bien gérées** :
   - il prend la graine dans la main secondaire, la barre rapide, ou au fond de l'inventaire (il l'amène
     alors dans la barre rapide) ;
@@ -57,10 +60,11 @@ paquets d'un joueur qui casse et clique à la main.
 ## Utilisation
 
 1. Place-toi **dans** ta ferme, à peu près au milieu.
-2. Appuie sur **ç/9** (touche du haut ; réglable dans Options → Commandes → Moisson).
+2. Appuie sur **^** (à droite du P sur un clavier AZERTY, `[` en QWERTY ; réglable dans Options →
+   Commandes → Moisson).
 3. Le mod travaille dans un carré de 25 × 25 blocs centré sur toi (rayon 12), de 3 blocs au-dessus à
    3 blocs en dessous de tes pieds.
-4. Appuie de nouveau sur **ç/9** pour arrêter.
+4. Appuie de nouveau sur **^** pour arrêter.
 
 Commandes (côté client, le serveur ne les voit pas) :
 
@@ -120,7 +124,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 14 scénarios :
+  - 16 scénarios :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
@@ -135,17 +139,19 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
     10. barre rapide pleine, graines au fond de l'inventaire ;
     11. aucune graine : arrêt GRAINES ;
     12. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    13. inventaire plein : arrêt INVENTAIRE ;
-    14. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+    13. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    14. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    15. inventaire plein : arrêt INVENTAIRE ;
+    16. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
 MOISSON_SCENARIOS=tiges,fruits scripts/ingame.sh 26.3   # seulement certains scénarios
 ```
 
-Dernière passe complète (18/12/2026) : **les 14 scénarios passent sur 26.1.2 et sur 26.3**.
+Dernière passe complète (18/12/2026) : **les 16 scénarios passent sur 26.1.2 et sur 26.3**.
 - La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 2 min 40.
-- Le coût : 0,12 à 0,14 ms par tick en moyenne, 12 ms au pire.
+- Le coût : 0,11 à 0,14 ms par tick en moyenne.
 
 Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le serveur de test écoute
 sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).

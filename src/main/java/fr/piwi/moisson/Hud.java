@@ -66,6 +66,9 @@ final class Hud {
 		if (session.nonConfirmees() > 0) {
 			lignes.add(Component.translatable("moisson.hud.non_confirmees", session.nonConfirmees()).withStyle(ChatFormatting.GOLD));
 		}
+		if (session.recoltesRefusees() > 0) {
+			lignes.add(Component.translatable("moisson.hud.refusees", session.recoltesRefusees()).withStyle(ChatFormatting.GOLD));
+		}
 		if (session.cueillies() > 0) {
 			lignes.add(Component.translatable("moisson.hud.cueillies", session.cueillies()));
 		}
