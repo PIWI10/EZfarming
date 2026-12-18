@@ -211,9 +211,12 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière passe complète (18/12/2026) : **les 16 scénarios passent sur 26.1.2 et sur 26.3**.
-- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 2 min 40.
-- Le coût : 0,11 à 0,14 ms par tick en moyenne.
+Dernière passe complète (18/12/2026, 1.1.0 avec les gestes humains par défaut) : **les 20 scénarios
+passent sur 26.1.2 et sur 26.3**.
+- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 5 min environ (2 min 40 avant
+  l'humanisation : le prix de gestes moins mécaniques), caméra jamais à plus de 25° par tick.
+- La rangée de 100 : 100 récoltes, 100 semis, environ 4 min.
+- Le coût : 0,11 à 0,15 ms par tick en moyenne.
 
 Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le serveur de test écoute
 sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).
