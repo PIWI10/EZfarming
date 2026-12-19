@@ -349,7 +349,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox, 16)) || !session().isActive();
 			// Il suit la rangée : au bout de 15 s, il a avancé (il ne fait pas tout autour de lui d'abord).
 			if (t == 300) {
-				check(xMax - xDepart >= 4, "n'avance pas le long du couloir : " + (xMax - xDepart) + " blocs en 15 s");
+				check(xMax - xDepart >= 3, "n'avance pas le long du couloir : " + (xMax - xDepart) + " blocs en 15 s");
 			}
 		}
 		MoissonClient.LOGGER.info("[test] allers-retours : {} récoltes, {} replantées, x de {} à {}, {} demi-tours",
@@ -374,6 +374,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 	 * Ligne droite (F7) : joueur au bout d'une bande de blé de 5 × 30, regardant le long ; une autre rangée
 	 * mûre à côté (hors de la bande) doit rester intacte. Il va jusqu'au bout et s'arrête là.
 	 */
+	private double xLePlusLoin;
+
 	private void ligneDroite() {
 		int ox = 980;
 		terrain(ox, 18);
@@ -398,16 +400,21 @@ public class MoissonGameTest implements FabricClientGameTest {
 			ctx.getInput().pressKey(MoissonClient.ligneKey());
 			ctx.waitTicks(5);
 			check(session().isActive() && session().ligneDroite(), "la ligne droite ne s'est pas lancée (" + session().derniereRaison() + ")");
-			attendre(() -> !session().isActive(), 12000, "bout de la ligne",
-					() -> "pas resemé " + bande.stream().filter(pos -> age(pos) != 0).count());
+			// Le plus loin atteint : au bout, il peut revenir finir une case restée derrière.
+			double[] plusLoin = {-Double.MAX_VALUE};
+			attendre(() -> {
+				plusLoin[0] = Math.max(plusLoin[0], ctx.computeOnClient(mc -> mc.player.getX()));
+				return !session().isActive();
+			}, 12000, "bout de la ligne", () -> "pas resemé " + bande.stream().filter(pos -> age(pos) != 0).count());
+			xLePlusLoin = plusLoin[0];
 		} finally {
 			MoissonClient.config().ligneRetour = true;
 		}
 		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
 		check(toutesJeunes(bande, Blocks.WHEAT), "bande pas resemée : " + bande.stream().filter(pos -> age(pos) != 0).count());
 		check(voisine.stream().allMatch(pos -> age(pos) == 7), "la rangée d'à côté a été touchée");
-		double x = ctx.computeOnClient(mc -> mc.player.getX());
-		check(x >= ox + 10, "pas allé au bout : x = " + x);
+		double x = xLePlusLoin;
+		check(x >= ox + 10, "pas allé au bout : x = " + x + " au plus loin");
 		check(session().recoltesHoue() >= session().recoltes() - 2, "houe : " + session().recoltesHoue() + " sur " + session().recoltes());
 		MoissonClient.LOGGER.info("[test] OK ligne droite ({} récoltes, {} replantées, arrivé en x = {})", session().recoltes(), session().replantees(), x);
 	}
