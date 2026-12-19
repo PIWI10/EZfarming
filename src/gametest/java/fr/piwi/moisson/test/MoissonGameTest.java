@@ -358,7 +358,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 				session().recoltes(), session().replantees(), xMin, xMax, demiTours);
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(fini, "pas fini : " + ble.stream().filter(pos -> age(pos) != 0)
-				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " client " + ctx.computeOnClient(mc -> mc.level.getBlockState(pos)))
+				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " sur " + bloc(pos.below())
+						+ " client " + ctx.computeOnClient(mc -> mc.level.getBlockState(pos)))
 				.toList());
 		check(terreIntacte(ox - 12, ox + 12, -3, 3, 25 * 6), "terre labourée écrasée");
 		check(xMin <= ox - 9 && xMax >= ox + 9, "n'a pas parcouru le champ d'un bout à l'autre : x de " + xMin + " à " + xMax);

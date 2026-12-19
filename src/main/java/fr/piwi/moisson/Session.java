@@ -781,6 +781,19 @@ public final class Session {
 					iPassage, passage == null ? 0 : passage.size(), enCouloir(), balayageHS, visee, chemin == null ? "-" : etape + "/" + chemin.size(),
 					approche != null, pause, mures, aSemerFaisables, objets, p.getOffhandItem());
 		}
+		if (trace) {
+			boolean eau = p.isInWater();
+			if (eau != traceEau) {
+				MoissonClient.LOGGER.info("(moisson) {} l'eau en {}, état {}, passage {}, couloir {}, balayage HS {}, saut {}, accroupi {}",
+						eau ? "tombe dans" : "sort de", p.position(), etat, iPassage, enCouloir(), balayageHS,
+						mc.options.keyJump.isDown(), mc.options.keyShift.isDown());
+				traceEau = eau;
+			}
+			if (p.onGround() && p.fallDistance > 0.5) {
+				MoissonClient.LOGGER.info("(moisson) atterrit de {} en {} sur {}", p.fallDistance, p.position(),
+						monde.getBlockState(BlockPos.containing(p.getX(), p.getY() - 0.2, p.getZ())));
+			}
+		}
 		Raison raison = surveiller(p, mc.level);
 		if (raison == Raison.DEGATS && trace) {
 			MoissonClient.LOGGER.info("(moisson) dégâts en {} ({}), état {}, source {}, marche {}, approche {}", p.position(),
@@ -1958,6 +1971,8 @@ public final class Session {
 	 * voisine la plus praticable : on ne longe pas l'eau à moitié au-dessus (on y tomberait en fin de
 	 * couloir, et en ressortant d'un saut on écraserait la terre labourée).
 	 */
+	private boolean traceEau;
+
 	private void eviterLesRigoles(int y) {
 		Terrain terrain = new Terrain();
 		for (int i = 0; i + 1 < passage.size(); i += 2) {
