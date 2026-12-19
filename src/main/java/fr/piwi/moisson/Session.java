@@ -347,6 +347,20 @@ public final class Session {
 		derniereVie = p.getHealth() + p.getAbsorptionAmount();
 		dernierHurt = p.hurtTime;
 		tick = 0;
+		// Tout ce qui se compte en ticks repart de zéro avec le compteur (sinon, après une session longue, le
+		// clic suivant ou le regard tenu attendraient l'heure de l'ancienne session).
+		couloirBalaye = -1;
+		prochainCoup = 0;
+		tenirRegardJusqua = 0;
+		dernierGesteBalayage = 0;
+		cibleBalayage = null;
+		pointBalayage = null;
+		balayageHS = false;
+		attenteFinDeLigne = 0;
+		dernierTour = -1;
+		main.repos();
+		changerTangageA = 0;
+		tickDerniereCasse = -1000;
 		origine = pieds(p);
 		minX = origine.getX() - c.rayon;
 		maxX = origine.getX() + c.rayon;
