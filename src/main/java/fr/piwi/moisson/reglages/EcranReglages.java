@@ -21,6 +21,14 @@ final class EcranReglages {
 				.setTitle(Component.translatable("moisson.config.titre"));
 		ConfigEntryBuilder e = builder.entryBuilder();
 
+		ConfigCategory parcours = builder.getOrCreateCategory(Component.translatable("moisson.config.parcours"));
+		parcours.addEntry(e.startBooleanToggle(t("allersRetours"), c.allersRetours).setDefaultValue(d.allersRetours)
+				.setTooltip(t("allersRetours.aide")).setSaveConsumer(v -> c.allersRetours = v).build());
+		parcours.addEntry(e.startIntSlider(t("ecartCouloirs"), c.ecartCouloirs, 3, 7).setDefaultValue(d.ecartCouloirs)
+				.setTooltip(t("ecartCouloirs.aide")).setSaveConsumer(v -> c.ecartCouloirs = v).build());
+		parcours.addEntry(e.startIntSlider(t("tailleChampMax"), c.tailleChampMax, 8, 128).setDefaultValue(d.tailleChampMax)
+				.setTooltip(t("tailleChampMax.aide")).setSaveConsumer(v -> c.tailleChampMax = v).build());
+
 		ConfigCategory zone = builder.getOrCreateCategory(Component.translatable("moisson.config.zone"));
 		zone.addEntry(e.startIntSlider(t("rayon"), c.rayon, 2, 64).setDefaultValue(d.rayon)
 				.setTooltip(t("rayon.aide")).setSaveConsumer(v -> c.rayon = v).build());

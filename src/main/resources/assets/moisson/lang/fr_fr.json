@@ -92,5 +92,13 @@
 	"moisson.config.sonArret": "Son à l'arrêt",
 	"moisson.config.hud": "Panneau",
 	"moisson.stop.shulker": "Moisson : la shulker n'a pas pu être reprise, ferme coupée (%s récoltes, %s replantées)",
-	"moisson.detail.shulker": "shulker restée en %s %s %s"
+	"moisson.detail.shulker": "shulker restée en %s %s %s",
+	"moisson.hud.couloir": "Couloir %s / %s",
+	"moisson.config.parcours": "Parcours",
+	"moisson.config.allersRetours": "Allers-retours dans le champ",
+	"moisson.config.allersRetours.aide": "Le champ est détecté jusqu'à ses bords, puis parcouru en couloirs parallèles au grand côté. Sinon : la plante la plus proche, dans le carré du rayon.",
+	"moisson.config.ecartCouloirs": "Écart entre couloirs",
+	"moisson.config.ecartCouloirs.aide": "En blocs : chaque couloir couvre les rangées de part et d'autre.",
+	"moisson.config.tailleChampMax": "Taille maximale du champ",
+	"moisson.config.tailleChampMax.aide": "Distance maximale (en blocs) du point d'activation jusqu'au bord du champ."
 }

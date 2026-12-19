@@ -168,6 +168,12 @@ public final class Session {
 	private double meilleureDistance;
 	private int ticksSansProgres;
 	private boolean marche;
+	/** Allers-retours : les points de passage (début et fin de chaque couloir), et le prochain à atteindre. */
+	private List<fr.piwi.moisson.logique.Sillons.Point> passage;
+	private int iPassage;
+	private int champCases;
+	/** Le champ détecté (pour refaire une passe quand il a repoussé). */
+	private int champX0, champZ0, champX1, champZ1;
 	/** Objet au sol tout près : on marche droit dessus (le centre de la case ne suffit pas toujours). */
 	private Tache approche;
 	private int ticksApproche;
@@ -249,6 +255,15 @@ public final class Session {
 		return (int) ignorees.values().stream().filter(t -> t > tick).count();
 	}
 
+	/** Allers-retours : le couloir en cours (à partir de 1) et leur nombre ; 0 hors de ce mode. */
+	public int couloir() {
+		return passage == null ? 0 : Math.min(iPassage / 2 + 1, passage.size() / 2);
+	}
+
+	public int couloirs() {
+		return passage == null ? 0 : passage.size() / 2;
+	}
+
 	public String etat() {
 		return etat;
 	}
@@ -306,6 +321,23 @@ public final class Session {
 		maxZ = origine.getZ() + c.rayon;
 		minY = origine.getY() - c.hauteur;
 		maxY = origine.getY() + c.hauteur;
+		passage = null;
+		iPassage = 0;
+		if (c.allersRetours) {
+			int[] champ = detecterChamp(p, c);
+			if (champ != null) {
+				// La zone s'étend au champ entier (une marge pour marcher autour) ; le carré du rayon reste
+				// couvert (cannes, cactus, cacao en îlots séparés).
+				minX = Math.min(minX, champ[0] - 1);
+				maxX = Math.max(maxX, champ[2] + 1);
+				minZ = Math.min(minZ, champ[1] - 1);
+				maxZ = Math.max(maxZ, champ[3] + 1);
+				champCases = champ[4];
+				nouvellePasse(p, c);
+				MoissonClient.LOGGER.info("(moisson) Champ détecté : {}..{} × {}..{} ({} cases), {} couloirs",
+						champ[0], champ[2], champ[1], champ[3], champ[4], passage.size() / 2);
+			}
+		}
 		taches.clear();
 		aSemer.clear();
 		ignorees.clear();
@@ -1258,7 +1290,7 @@ public final class Session {
 		}
 		if (chemin == null || etape >= chemin.size()) {
 			chemin = null;
-			if (!planifier(p, c)) {
+			if (!planifierLigne(p, c) && !planifier(p, c)) {
 				lacher(mc);
 				etat = "attend";
 				attendreVivant(p, c);
@@ -1364,6 +1396,180 @@ public final class Session {
 			if (!t.debout(x, y, z) && t.libre(x, y, z) && !t.debout(x, y - 1, z)) {
 				return true;
 			}
+		}
+		return false;
+	}
+
+	// ------------------------------------------------------------------ allers-retours
+
+	/**
+	 * Le champ où l'on active : en partant des cases cultivées près du joueur, toutes celles qui se touchent
+	 * (plantes, terre labourée ou sable des âmes nus, rigoles d'eau entre deux rangées), jusqu'aux bords.
+	 * Renvoie {x0, z0, x1, z1, nombre de cases}, ou null s'il n'y a pas de champ sous les pieds.
+	 */
+	private int[] detecterChamp(LocalPlayer p, MoissonConfig c) {
+		BlockPos ici = pieds(p);
+		int y = ici.getY();
+		long depart = Long.MIN_VALUE;
+		for (int r = 0; r <= 4 && depart == Long.MIN_VALUE; r++) {
+			for (int dx = -r; dx <= r && depart == Long.MIN_VALUE; dx++) {
+				for (int dz = -r; dz <= r; dz++) {
+					if (Math.max(Math.abs(dx), Math.abs(dz)) == r && estChamp(ici.getX() + dx, y, ici.getZ() + dz, false)) {
+						depart = BlockPos.asLong(ici.getX() + dx, y, ici.getZ() + dz);
+						break;
+					}
+				}
+			}
+		}
+		if (depart == Long.MIN_VALUE) {
+			return null;
+		}
+		java.util.ArrayDeque<Long> file = new java.util.ArrayDeque<>();
+		java.util.Set<Long> vus = new java.util.HashSet<>();
+		file.add(depart);
+		vus.add(depart);
+		int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE, n = 0;
+		while (!file.isEmpty() && n < 40_000) {
+			long k = file.poll();
+			int x = BlockPos.getX(k);
+			int z = BlockPos.getZ(k);
+			n++;
+			x0 = Math.min(x0, x);
+			z0 = Math.min(z0, z);
+			x1 = Math.max(x1, x);
+			z1 = Math.max(z1, z);
+			for (Direction d : Direction.Plane.HORIZONTAL) {
+				int nx = x + d.getStepX();
+				int nz = z + d.getStepZ();
+				long nk = BlockPos.asLong(nx, y, nz);
+				if (Math.abs(nx - ici.getX()) <= c.tailleChampMax && Math.abs(nz - ici.getZ()) <= c.tailleChampMax
+						&& !vus.contains(nk) && estChamp(nx, y, nz, true)) {
+					vus.add(nk);
+					file.add(nk);
+				}
+			}
+		}
+		champX0 = x0;
+		champZ0 = z0;
+		champX1 = x1;
+		champZ1 = z1;
+		return new int[] {x0, z0, x1, z1, n};
+	}
+
+	/**
+	 * Une case du champ, les pieds à la hauteur {@code y} (à un bloc près) : une plante connue, ou un sol
+	 * cultivable nu (terre labourée, sable des âmes) ; avec {@code eau}, aussi une rigole d'eau bordée de
+	 * terre labourée (pas un lac).
+	 */
+	private boolean estChamp(int x, int y, int z, boolean eau) {
+		for (int dy = -1; dy <= 1; dy++) {
+			BlockPos pos = new BlockPos(x, y + dy, z);
+			BlockState s = monde.getBlockState(pos);
+			if (Cultures.famille(s) != null) {
+				return true;
+			}
+			BlockState sol = monde.getBlockState(pos.below());
+			if (s.isAir() && (sol.getBlock() instanceof FarmlandBlock || sol.getBlock() == Blocks.SOUL_SAND)) {
+				return true;
+			}
+			if (eau && sol.getFluidState().isSource() && s.isAir()) {
+				int voisins = 0;
+				for (Direction d : Direction.Plane.HORIZONTAL) {
+					if (monde.getBlockState(pos.below().relative(d)).getBlock() instanceof FarmlandBlock) {
+						voisins++;
+					}
+				}
+				if (voisins >= 2) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Une passe complète du champ, en commençant par le coin le plus proche. */
+	private void nouvellePasse(LocalPlayer p, MoissonConfig c) {
+		passage = fr.piwi.moisson.logique.Sillons.parcours(champX0, champZ0, champX1, champZ1, c.ecartCouloirs, p.getX(), p.getZ());
+		iPassage = 0;
+	}
+
+	/**
+	 * Allers-retours : d'abord ce qui est tombé tout près (on le ramasse en passant), sinon le prochain point
+	 * du couloir. Faux quand la passe est finie (la marche normale reprend pour ce qui resterait), ou hors
+	 * de ce mode.
+	 */
+	private boolean planifierLigne(LocalPlayer p, MoissonConfig c) {
+		if (passage == null) {
+			return false;
+		}
+		BlockPos ici = pieds(p);
+		Chemin.Case depart = new Chemin.Case(ici.getX(), ici.getY(), ici.getZ());
+		Terrain terrain = new Terrain();
+		// Ce qui est tombé à moins de 3 blocs : on fait le détour.
+		List<Tache> proches = new ArrayList<>();
+		for (Tache t : taches) {
+			if (t.genre() == Tache.Genre.RAMASSER && Math.hypot(t.x() - p.getX(), t.z() - p.getZ()) <= 3.0) {
+				proches.add(t);
+			}
+		}
+		if (!proches.isEmpty()) {
+			List<Chemin.Case> vers = Chemin.trouver(terrain, depart, cas -> {
+				for (Tache t : proches) {
+					if (Planificateur.atteint(cas, t, 0)) {
+						return true;
+					}
+				}
+				return false;
+			}, 2000);
+			if (vers != null && !vers.isEmpty()) {
+				suivre(Chemin.lisser(terrain, depart, vers));
+				return true;
+			}
+			if (vers != null) {
+				// Déjà à côté : les derniers pas droit dessus.
+				Tache plusProche = proches.getFirst();
+				for (Tache t : proches) {
+					if (p.distanceToSqr(t.x(), t.y(), t.z()) < p.distanceToSqr(plusProche.x(), plusProche.y(), plusProche.z())) {
+						plusProche = t;
+					}
+				}
+				approche = plusProche;
+				ticksApproche = 0;
+				return true;
+			}
+		}
+		// Passe finie : quand le champ a repoussé, on en refait une.
+		if (iPassage >= passage.size()) {
+			int mures = 0;
+			for (Tache t : taches) {
+				if (t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.CUEILLIR) {
+					mures++;
+				}
+			}
+			if (mures >= Math.max(8, champCases / 30)) {
+				nouvellePasse(p, c);
+				MoissonClient.LOGGER.info("(moisson) Le champ a repoussé ({} plantes mûres) : nouvelle passe", mures);
+			} else {
+				return false;
+			}
+		}
+		while (iPassage < passage.size()) {
+			fr.piwi.moisson.logique.Sillons.Point but = passage.get(iPassage);
+			if (Math.hypot(but.x() - p.getX(), but.z() - p.getZ()) <= 1.2) {
+				iPassage++;
+				continue;
+			}
+			List<Chemin.Case> vers = Chemin.trouver(terrain, depart,
+					cas -> Math.hypot(cas.x() + 0.5 - but.x(), cas.z() + 0.5 - but.z()) <= 1.2, LIMITE_CHEMIN);
+			if (vers != null && !vers.isEmpty()) {
+				suivre(Chemin.lisser(terrain, depart, vers));
+				return true;
+			}
+			// Point inaccessible (dans l'eau, derrière un mur) : le suivant.
+			if (trace) {
+				MoissonClient.LOGGER.info("(moisson) Point de passage inaccessible : {}", but);
+			}
+			iPassage++;
 		}
 		return false;
 	}

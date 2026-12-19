@@ -14,6 +14,17 @@ import java.nio.file.Path;
  * seul quand le fichier change).
  */
 public final class MoissonConfig {
+	// --- Parcours ---
+	/**
+	 * Allers-retours : le champ où l'on active est détecté jusqu'à ses bords, puis parcouru en couloirs
+	 * parallèles au grand côté, comme un joueur. Sinon : la plante mûre la plus proche, dans le carré du rayon.
+	 */
+	public boolean allersRetours = true;
+	/** Écart entre deux couloirs (en blocs) : chacun couvre les rangées à portée de part et d'autre. */
+	public int ecartCouloirs = 5;
+	/** Le champ détecté ne va pas au-delà de cette distance du point d'activation (en blocs). */
+	public int tailleChampMax = 96;
+
 	// --- Zone ---
 	/** La ferme : un carré de ce rayon (en blocs) autour de l'endroit où on active. */
 	public int rayon = 12;
@@ -96,6 +107,8 @@ public final class MoissonConfig {
 	/** Bornes raisonnables : on corrige les valeurs absurdes plutôt que de planter. */
 	public void normaliser() {
 		rayon = Math.clamp(rayon, 2, 64);
+		ecartCouloirs = Math.clamp(ecartCouloirs, 3, 7);
+		tailleChampMax = Math.clamp(tailleChampMax, 8, 128);
 		hauteur = Math.clamp(hauteur, 1, 8);
 		delaiMin = Math.clamp(delaiMin, 1, 40);
 		delaiMax = Math.clamp(delaiMax, delaiMin, 80);

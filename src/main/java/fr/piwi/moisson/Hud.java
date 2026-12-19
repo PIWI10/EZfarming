@@ -62,6 +62,9 @@ final class Hud {
 		List<Component> lignes = new ArrayList<>();
 		lignes.add(Component.translatable("moisson.hud.titre", Component.translatable("moisson.etat." + cle(session.etat()))));
 		lignes.add(Component.translatable("moisson.hud.recoltes", session.recoltes()));
+		if (session.couloirs() > 0) {
+			lignes.add(Component.translatable("moisson.hud.couloir", session.couloir(), session.couloirs()));
+		}
 		if (session.parHeure() > 0) {
 			lignes.add(Component.translatable("moisson.hud.rythme", session.parHeure()));
 		}

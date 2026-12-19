@@ -16,6 +16,12 @@ paquets d'un joueur qui casse et clique à la main.
   | Tiges | canne à sucre, cactus, bambou | coupe au-dessus du premier bloc : la base reste et repousse |
   | Fruits | melon, citrouille | casse le fruit accroché à une tige, jamais la tige (une citrouille posée seule n'est pas touchée) |
   | Baies | buissons de baies sucrées | cueille d'un clic droit quand le buisson est mûr, sans le casser |
+- **Allers-retours** (par défaut) : le champ où tu actives est détecté jusqu'à ses bords (terre labourée,
+  plantes, rigoles d'eau entre les rangées), même bien plus loin que le rayon. Il le parcourt en couloirs
+  parallèles au grand côté, espacés de 5 blocs, en commençant par le coin le plus proche de toi. Il
+  récolte et resème tout ce qui est à portée en passant, ramasse ce qui tombe à moins de 3 blocs, puis fait
+  demi-tour au bout du champ. Quand le champ a repoussé, il refait une passe. Le panneau affiche le
+  couloir en cours (« Couloir 3 / 8 »). Sans ce mode : la plante la plus proche, dans le carré du rayon.
 - **Il se déplace dans la ferme** : il marche jusqu'à la plante suivante puis va chercher ce qui est
   tombé. Ainsi rien n'est perdu, et il récupère les graines dont il a besoin même en partant les poches
   vides.
@@ -229,6 +235,9 @@ Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le se
 sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).
 
 ## Attention
+
+- **Politicraft l'interdit explicitement.** Rappel affiché par le serveur le 19/12/2026 : « Il est
+  interdit d'automatiser quoi que ce soit, tout doit être farmé à la main. » Ne t'en sers pas là-bas.
 
 - **Règlement du serveur** : beaucoup de serveurs interdisent les fermes automatiques et les macros, et
   un joueur qui récolte pendant des heures en traçant des lignes parfaites se remarque. Lis le règlement

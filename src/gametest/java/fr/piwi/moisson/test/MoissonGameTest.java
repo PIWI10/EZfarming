@@ -98,6 +98,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("ble", this::ble);
 			scenario("grande", this::grandeFerme);
 			scenario("ligne", this::ligne);
+			scenario("allers", this::allersRetours);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -299,6 +300,60 @@ public class MoissonGameTest implements FabricClientGameTest {
 			c.rayon = rayon;
 		}
 		MoissonClient.LOGGER.info("[test] OK ligne de 100");
+	}
+
+	/**
+	 * Un champ en longueur (25 × 7) coupé par une rigole, le joueur au bord : le champ est détecté en entier
+	 * (bien au-delà du rayon), parcouru en allers-retours (2 couloirs), tout est récolté, resemé, ramassé.
+	 */
+	private void allersRetours() {
+		int ox = 900;
+		terrain(ox, 16);
+		cmd(String.format("fill %d %d -3 %d %d 3 farmland[moisture=7]", ox - 12, SOL, ox + 12, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 water", ox - 12, SOL, ox + 12, SOL));
+		cmd(String.format("fill %d %d -3 %d %d 3 wheat[age=7]", ox - 12, PIEDS, ox + 12, PIEDS));
+		cmd(String.format("fill %d %d 0 %d %d 0 air", ox - 12, PIEDS, ox + 12, PIEDS));
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 12; x <= ox + 12; x++) {
+			for (int z = -3; z <= 3; z++) {
+				if (z != 0) {
+					ble.add(new BlockPos(x, PIEDS, z));
+				}
+			}
+		}
+		preparer(ox - 14, -3, null);
+		activer();
+		check(session().couloirs() == 2, "couloirs : " + session().couloirs());
+		double xMin = Double.MAX_VALUE;
+		double xMax = -Double.MAX_VALUE;
+		int demiTours = 0;
+		double dernierX = ctx.computeOnClient(mc -> mc.player.getX());
+		int sens = 0;
+		boolean fini = false;
+		for (int t = 0; t < 14000 && !fini; t += 20) {
+			ctx.waitTicks(20);
+			double x = ctx.computeOnClient(mc -> mc.player.getX());
+			xMin = Math.min(xMin, x);
+			xMax = Math.max(xMax, x);
+			if (Math.abs(x - dernierX) > 2) {
+				int s = x > dernierX ? 1 : -1;
+				if (sens != 0 && s != sens) {
+					demiTours++;
+				}
+				sens = s;
+				dernierX = x;
+			}
+			fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox, 16)) || !session().isActive();
+		}
+		MoissonClient.LOGGER.info("[test] allers-retours : {} récoltes, {} replantées, x de {} à {}, {} demi-tours",
+				session().recoltes(), session().replantees(), xMin, xMax, demiTours);
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		check(fini, "pas fini : pas resemé " + ble.stream().filter(pos -> age(pos) != 0).count());
+		check(terreIntacte(ox - 12, ox + 12, -3, 3, 25 * 6), "terre labourée écrasée");
+		check(xMin <= ox - 9 && xMax >= ox + 9, "n'a pas parcouru le champ d'un bout à l'autre : x de " + xMin + " à " + xMax);
+		check(demiTours >= 1, "pas d'aller-retour (" + demiTours + " demi-tours)");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK allers-retours");
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */

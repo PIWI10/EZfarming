@@ -92,5 +92,13 @@
 	"moisson.config.sonArret": "Sound when stopping",
 	"moisson.config.hud": "Panel",
 	"moisson.stop.shulker": "Moisson: the shulker could not be picked back up, farm stopped (%s harvested, %s replanted)",
-	"moisson.detail.shulker": "shulker left at %s %s %s"
+	"moisson.detail.shulker": "shulker left at %s %s %s",
+	"moisson.hud.couloir": "Lane %s / %s",
+	"moisson.config.parcours": "Route",
+	"moisson.config.allersRetours": "Back and forth across the field",
+	"moisson.config.allersRetours.aide": "The field is detected up to its edges, then walked in lanes along its long side. Otherwise: the nearest plant, in the radius square.",
+	"moisson.config.ecartCouloirs": "Distance between lanes",
+	"moisson.config.ecartCouloirs.aide": "In blocks: each lane covers the rows on both sides.",
+	"moisson.config.tailleChampMax": "Largest field",
+	"moisson.config.tailleChampMax.aide": "Largest distance (in blocks) from where you switch it on to the edge of the field."
 }
