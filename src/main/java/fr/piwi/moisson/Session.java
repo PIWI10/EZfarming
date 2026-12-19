@@ -752,6 +752,19 @@ public final class Session {
 	// ------------------------------------------------------------------ tick
 
 	void tick(Minecraft mc) {
+		tickInterne(mc);
+		// Garde-fou, quel que soit l'état : en marchant au bord d'une rigole ou d'un trou, on s'accroupit,
+		// comme on le fait à la main. Tomber dans l'eau oblige à sauter pour en sortir, et le saut écrase
+		// la terre labourée à l'atterrissage.
+		LocalPlayer p = mc.player;
+		if (active && p != null && p.onGround() && !p.isInWater() && !mc.options.keyJump.isDown()
+				&& (mc.options.keyUp.isDown() || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown())
+				&& presDUnTrou(pieds(p))) {
+			mc.options.keyShift.setDown(true);
+		}
+	}
+
+	private void tickInterne(Minecraft mc) {
 		if (demarrageDemande && !Compat.screenOpen(mc)) {
 			demarrageDemande = false;
 			if (!active) {

@@ -65,7 +65,9 @@ n'a besoin d'aucun mod : Moisson envoie exactement les paquets d'un joueur qui c
 - **Il se déplace dans la ferme** : il marche jusqu'à la plante suivante puis va chercher ce qui est
   tombé. Ainsi rien n'est perdu, et il récupère les graines dont il a besoin même en partant les poches
   vides.
-  - Le chemin contourne l'eau d'irrigation ; il s'accroupit au bord, donc il ne tombe pas dedans.
+  - Le chemin contourne l'eau d'irrigation ; il s'accroupit dès qu'il marche au bord d'une rigole ou
+    d'un trou, quel que soit ce qu'il fait, donc il ne tombe pas dedans.
+  - Un couloir qui tomberait sur une rigole est décalé d'un bloc vers la rangée praticable voisine.
   - Il ne saute jamais **sur** de la terre labourée, ce qui l'écraserait.
   - Il évite les cactus et les buissons de baies, qui piquent.
 - **En continu** : une fois tout récolté, il revient à son point de départ et attend la repousse. Il
@@ -228,7 +230,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
 
 ## Tests
 
-- **51 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
+- **52 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
   - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
     terre labourée, plusieurs buts, 400 champs tirés au hasard ;
   - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
@@ -236,6 +238,8 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - l'humanisation : visée qui ralentit et ne dépasse jamais la vitesse, gestes différents, points de
     visée jamais répétés, rythme en cloche sans pause, caméra vivante bornée, rangée suivie, cacao du bon
     côté, chemin lissé qui ne coupe pas l'eau ;
+  - les couloirs des allers-retours : serpentin d'un bord à l'autre, départ du côté le plus proche,
+    fenêtre de travail limitée au couloir ;
   - le rangement en shulker (machine à états, échecs : terrain protégé, coffre qui ne s'ouvre pas,
     shulker jamais ramassée) ;
   - les traductions : mêmes clés et paramètres en français et en anglais, aucune clé oubliée.
@@ -243,35 +247,40 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 23 scénarios, joués avec les gestes humains et les allers-retours par défaut :
+  - 25 scénarios, joués avec les gestes humains et les allers-retours par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
        (moyenne < 1 ms par tick, aucun tick à plus de 50 ms) et de la caméra à chaque tick (jamais plus
        de 25° d'un coup, regard qui varie) ;
     3. champ en longueur (25 × 7) coupé par une rigole, joueur au bord : champ détecté en entier,
-       parcouru en allers-retours (2 couloirs, d'un bout à l'autre), tout récolté et resemé ;
+       parcouru en allers-retours (2 couloirs, d'un bout à l'autre) **à la houe**, graines passées en
+       main secondaire, il avance le long du couloir (au moins 4 blocs en 15 s), tout récolté et resemé ;
     4. rangée de 100 blés le long d'une rigole, rayon 50, filmable (`MOISSON_VIDEO=1`) : 100 récoltes,
        100 semis, tout ramassé en 1 min 57 de jeu, 0,18 ms par tick ;
-    5. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
-    6. verrues du Nether, avec l'arrêt « tout est récolté » ;
-    7. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
-    8. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
-    9. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
-    10. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
-    11. poudre d'os ;
-    12. barre rapide pleine, graines au fond de l'inventaire ;
-    13. aucune graine : arrêt GRAINES ;
-    14. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    15. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
-    16. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    17. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
+    5. ligne droite (F7) dans une bande de 5 × 30 : jusqu'au bout puis arrêt, la rangée voisine intacte ;
+    6. ligne droite avec retour automatique (`/moisson ligne`) sur un champ de 30 × 13 : aller, décalage,
+       retour à côté, jusqu'au bord ;
+    7. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    8. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    9. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    10. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    11. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    12. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    13. poudre d'os ;
+    14. barre rapide pleine, graines au fond de l'inventaire ;
+    15. aucune graine : arrêt GRAINES ;
+    16. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    17. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    18. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    19. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
         terre ni oubliée dans le monde ;
-    18. journal des sessions et état pour le widget ;
-    19. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
-    20. écran de réglages par `/moisson reglages` et par Mod Menu ;
-    21. inventaire plein sans shulker : arrêt INVENTAIRE ;
-    22. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION.
+    20. journal des sessions et état pour le widget ;
+    21. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
+    22. écran de réglages par `/moisson reglages` et par Mod Menu ;
+    23. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    24. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
+    25. `/moisson go` et `/moisson stop` sans la touche.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
