@@ -776,7 +776,7 @@ public final class Session {
 			case REPLANTER -> {
 				Semis semis = aSemer.get(pos.asLong());
 				yield semis != null && semis.verifierA == 0 && monde.getBlockState(pos).isAir()
-						&& semis.jeune.canSurvive(monde, pos) && compter(p, semis.graine) > 0;
+						&& Cultures.solOk(monde, pos, semis.jeune) && compter(p, semis.graine) > 0;
 			}
 			case RECOLTER -> {
 				BlockState s = monde.getBlockState(pos);
@@ -1124,7 +1124,7 @@ public final class Session {
 				// Plus rien à semer ici : quelqu'un l'a fait, ou la terre n'en veut plus (piétinée, retournée).
 				// Plus rien à semer ici (quelqu'un l'a fait, la terre est piétinée ou retournée) — mais seulement si
 				// ça dure : juste après une casse, le serveur peut remettre la plante un instant (resynchronisation).
-				if (!ici.isAir() || !semis.jeune.canSurvive(monde, semis.pos)) {
+				if (!ici.isAir() || !Cultures.solOk(monde, semis.pos, semis.jeune)) {
 					if (semis.empecheDepuis < 0) {
 						semis.empecheDepuis = tick;
 					} else if (tick - semis.empecheDepuis > OUBLI_SEMIS) {
@@ -1144,7 +1144,7 @@ public final class Session {
 			if (ici.getBlock() == semis.jeune.getBlock()) {
 				replantees++;
 				it.remove();
-			} else if (ici.isAir() && semis.essais < ESSAIS_SEMIS && semis.jeune.canSurvive(monde, semis.pos)) {
+			} else if (ici.isAir() && semis.essais < ESSAIS_SEMIS && Cultures.solOk(monde, semis.pos, semis.jeune)) {
 				semis.verifierA = 0;
 			} else {
 				nonConfirmees++;

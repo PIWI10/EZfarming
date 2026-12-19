@@ -906,7 +906,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 
 	/** /moisson go et /moisson stop : lancer et couper sans la touche (une touche morte ne marche pas). */
 	private void commandes() {
-		preparer(480, 0, null);
+		terrain(940);
+		preparer(940, 0, null);
 		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson go"));
 		attendre(() -> session().isActive(), 40, "démarrage par /moisson go");
 		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson stop"));

@@ -123,6 +123,22 @@ final class Cultures {
 		return pos.below();
 	}
 
+	/**
+	 * Le sol (ou le tronc) accepte-t-il encore cette plante ? Seulement le support : pas la lumière, que le
+	 * client calcule en retard loin du joueur (une case bien éclairée paraît noire un moment).
+	 */
+	static boolean solOk(Level level, BlockPos pos, BlockState jeune) {
+		BlockState support = level.getBlockState(support(pos, jeune));
+		Block b = jeune.getBlock();
+		if (b instanceof CocoaBlock) {
+			return support.is(net.minecraft.tags.BlockTags.JUNGLE_LOGS);
+		}
+		if (b instanceof NetherWartBlock) {
+			return support.getBlock() == Blocks.SOUL_SAND;
+		}
+		return support.getBlock() instanceof net.minecraft.world.level.block.FarmlandBlock;
+	}
+
 	/** La face du support sur laquelle on clique (celle qui touche la case à semer). */
 	static Direction faceSupport(BlockState jeune) {
 		if (jeune.getBlock() instanceof CocoaBlock) {
