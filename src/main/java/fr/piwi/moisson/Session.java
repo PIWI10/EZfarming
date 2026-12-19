@@ -835,6 +835,10 @@ public final class Session {
 	private void tickInterne(Minecraft mc) {
 		if (dernierTour < tick) {
 			// La caméra n'a pas bougé au dernier tick : la main est au repos.
+			if (trace && active && Math.hypot(main.vLacet, main.vTangage) > 6) {
+				MoissonClient.LOGGER.info("(moisson) arrêt net de la caméra à {}°/tick, état {}, visée {}",
+						String.format(java.util.Locale.ROOT, "%.1f", Math.hypot(main.vLacet, main.vTangage)), etat, visee != null);
+			}
 			main.repos();
 		}
 		if (demarrageDemande && !Compat.screenOpen(mc)) {
@@ -1852,12 +1856,17 @@ public final class Session {
 		}
 		mc.options.keyUp.setDown(aligne);
 		// Près d'un trou (l'eau d'irrigation) : accroupi, on ne peut pas tomber du bord.
-		mc.options.keyShift.setDown(presDUnTrou(cible) || presDUnTrou(pieds(p)));
-		boolean monte = cible.y() > pieds(p).getY() && p.onGround();
+		// Dans l'eau, jamais accroupi (on coulerait) : on nage vers le bord en sautant.
+		boolean dansLEau = p.isInWater();
+		mc.options.keyShift.setDown(!dansLEau && (presDUnTrou(cible) || presDUnTrou(pieds(p))));
+		BlockPos ici = pieds(p);
+		boolean monte = cible.y() > ici.getY() && (p.onGround() || dansLEau);
 		// Un saut sur place qui retombe sur de la terre labourée l'écrase (une fois sur deux ou plus) : pour se
-		// décoincer, jamais debout sur de la terre labourée. Monter d'un bloc reste permis (on atterrit plus haut).
-		boolean surTerre = monde.getBlockState(BlockPos.containing(p.getX(), p.getY() - 0.2, p.getZ())).getBlock() instanceof FarmlandBlock;
-		mc.options.keyJump.setDown(monte || (ticksSansProgres == BLOQUE_SAUT && p.onGround() && !surTerre));
+		// décoincer, jamais debout sur de la terre labourée (celle de la case qui porte vraiment le joueur), ni
+		// au bord d'une rigole (accroupi au bord, le saut l'y ferait tomber). Monter d'un bloc reste permis.
+		boolean surTerre = monde.getBlockState(ici.below()).getBlock() instanceof FarmlandBlock;
+		mc.options.keyJump.setDown(monte || dansLEau
+				|| (ticksSansProgres == BLOQUE_SAUT && p.onGround() && !surTerre && !presDUnTrou(ici)));
 		marche = true;
 	}
 
