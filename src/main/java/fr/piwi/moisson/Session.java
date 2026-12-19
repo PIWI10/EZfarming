@@ -1794,11 +1794,17 @@ public final class Session {
 				if (!enRoute && taches.stream().anyMatch(t -> (t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
 						&& !ignoree(t) && faisable(p, t))) {
 					enRoute = planifier(p, c);
+					// Déjà à portée (rien à marcher) : la visée s'en charge aux ticks suivants. Au plus 10 s
+					// sans pouvoir rien faire, puis on s'arrête quand même.
+					if (!enRoute && ++attenteFinDeLigne < FIN_DE_LIGNE_MAX) {
+						return;
+					}
 				}
 				if (!enRoute) {
 					arreter(mc, Raison.LIGNE);
 					return;
 				}
+				attenteFinDeLigne = 0;
 			}
 			if (!enRoute && !ligneDroite) {
 				enRoute = planifier(p, c);
@@ -2057,6 +2063,7 @@ public final class Session {
 		passage = new ArrayList<>(List.of(new fr.piwi.moisson.logique.Sillons.Point(debut.getX() + 0.5, debut.getZ() + 0.5),
 				new fr.piwi.moisson.logique.Sillons.Point(fin.getX() + 0.5, fin.getZ() + 0.5)));
 		iPassage = allerAuDebut ? 0 : 1;
+		attenteFinDeLigne = 0;
 		lignes++;
 		int large = c.ecartCouloirs / 2 + 1;
 		boolean leLongDeX = ligneSens.getStepX() != 0;
@@ -2082,6 +2089,10 @@ public final class Session {
 	 * Au bout d'une ligne : la suivante, décalée d'un couloir du côté où le champ continue, dans l'autre sens
 	 * (aller, retour à côté, aller…). Faux s'il n'y a plus de champ à côté.
 	 */
+	/** Ticks passés au bout de la dernière ligne à attendre de finir ce qui reste à portée. */
+	private int attenteFinDeLigne;
+	private static final int FIN_DE_LIGNE_MAX = 200;
+
 	private boolean ligneSuivante(MoissonConfig c) {
 		fr.piwi.moisson.logique.Sillons.Point p = passage.get(passage.size() - 1);
 		BlockPos fin = BlockPos.containing(p.x(), ligneY, p.z());
