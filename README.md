@@ -226,7 +226,7 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière passe complète (19/12/2026, 1.1.1, gestes humains et allers-retours par défaut) : **les 22 scénarios
+Dernière passe complète (19/12/2026, 1.1.1, gestes humains et allers-retours par défaut) : **les 23 scénarios
 passent sur 26.1.2 et sur 26.3**.
 - La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 5 min environ (2 min 40 avant
   l'humanisation : le prix de gestes moins mécaniques), caméra jamais à plus de 25° par tick.
