@@ -290,12 +290,19 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière passe complète (19/12/2026, 1.1.1, gestes humains et allers-retours par défaut) : **les 23 scénarios
-passent sur 26.1.2 et sur 26.3**.
-- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 5 min environ (2 min 40 avant
-  l'humanisation : le prix de gestes moins mécaniques), caméra jamais à plus de 25° par tick.
-- La rangée de 100 : 100 récoltes, 100 semis, environ 4 min.
-- Le coût : 0,11 à 0,15 ms par tick en moyenne.
+Dernière validation (20/12/2026, 1.1.1, caméra à accélération bornée) : **les 25 scénarios passent sur
+26.1.2 et sur 26.3**. Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
+correction qui le concernait.
+- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 3 min environ (5 min avec
+  l'ancien balayage), 0 à 2 visées ratées (17 avant).
+- Le champ en longueur en allers-retours : 150 récoltes, 150 semis, en 1 min 50 à 2 min 30 (3 min 30 à
+  8 min avant), 0 à 3 visées ratées, plus aucune chute dans la rigole.
+- La caméra : jamais plus de 25° par tick, d'un tick à l'autre la vitesse change d'au plus 5° dans la
+  visée ; il reste 5 à 15 ticks par champ où elle change de plus de 6° (fins de visée).
+- La rangée de 100 : 100 récoltes, 99 à 100 semis, environ 5 min.
+- Le coût : 0,14 à 0,22 ms par tick en moyenne.
+- Connu : environ une pose de shulker sur dix échoue (visée vers le sol, à ses pieds) ; le rangement est
+  alors abandonné sans arrêt, la récolte continue.
 
 Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le serveur de test écoute
 sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).
