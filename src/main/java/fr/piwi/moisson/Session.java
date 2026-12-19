@@ -821,6 +821,17 @@ public final class Session {
 
 	void tick(Minecraft mc) {
 		tickInterne(mc);
+		// La tête lancée qui n'a plus de cible ce tick (nouvelle étape, autre état) ne se fige pas d'un coup :
+		// elle finit son mouvement en freinant, comme une main qui lâche la souris. Pas pendant une visée
+		// (elle y arrive déjà lentement, et le clic suit).
+		LocalPlayer joueur = mc.player;
+		if (active && joueur != null && visee == null && dernierTour != tick) {
+			float v = (float) Math.hypot(main.vLacet, main.vTangage);
+			if (v > 3f) {
+				float f = (v - 3f) / v;
+				tourner(joueur, joueur.getYRot() + main.vLacet * f, joueur.getXRot() + main.vTangage * f);
+			}
+		}
 		// Garde-fou, quel que soit l'état : en marchant au bord d'une rigole ou d'un trou, on s'accroupit,
 		// comme on le fait à la main. Tomber dans l'eau oblige à sauter pour en sortir, et le saut écrase
 		// la terre labourée à l'atterrissage.
