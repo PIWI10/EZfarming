@@ -56,6 +56,8 @@ final class EcranReglages {
 				.setTooltip(t("poudreDOs.aide")).setSaveConsumer(v -> c.poudreDOs = v).build());
 		cultures.addEntry(e.startBooleanToggle(t("ramasser"), c.ramasser).setDefaultValue(d.ramasser)
 				.setSaveConsumer(v -> c.ramasser = v).build());
+		cultures.addEntry(e.startBooleanToggle(t("houe"), c.houe).setDefaultValue(d.houe)
+				.setTooltip(t("houe.aide")).setSaveConsumer(v -> c.houe = v).build());
 		cultures.addEntry(e.startBooleanToggle(t("meilleurOutil"), c.meilleurOutil).setDefaultValue(d.meilleurOutil)
 				.setTooltip(t("meilleurOutil.aide")).setSaveConsumer(v -> c.meilleurOutil = v).build());
 

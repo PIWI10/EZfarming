@@ -99,6 +99,18 @@ public final class Planificateur {
 		return dx * dx + dz * dz <= RAMASSAGE * RAMASSAGE && t.y() >= c.y() - 0.75 && t.y() <= c.y() + 1.5;
 	}
 
+	/**
+	 * En allers-retours, la fenêtre de travail : un peu derrière et quelques blocs devant le joueur, dans la
+	 * largeur du couloir. (ux, uz) est le sens de marche (unitaire), (cx, cz) un point de l'axe du couloir.
+	 */
+	public static boolean dansFenetre(Tache t, double px, double pz, double ux, double uz, double cx, double cz, double demiLargeur) {
+		double tx = t.bx() + 0.5;
+		double tz = t.bz() + 0.5;
+		double devant = (tx - px) * ux + (tz - pz) * uz;
+		double cote = Math.abs((tx - cx) * -uz + (tz - cz) * ux);
+		return devant >= -1.0 && devant <= 3.5 && cote <= demiLargeur;
+	}
+
 	/** Du bon côté pour cette tâche (cacao : pas à travers le tronc) ; à côté, de biais, ça va. */
 	public static boolean bonCote(double x, double z, Tache t) {
 		return bonCote(x, z, t, 0);

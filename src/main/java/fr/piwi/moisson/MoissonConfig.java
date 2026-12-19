@@ -48,6 +48,11 @@ public final class MoissonConfig {
 	public boolean poudreDOs = false;
 	/** Aller ramasser ce qui tombe. */
 	public boolean ramasser = true;
+	/**
+	 * Récolter blé, carottes, pommes de terre, betteraves et verrues à la houe (celle de la barre rapide qui a
+	 * le plus de Fortune), graines en main secondaire pour resemer sans changer de case.
+	 */
+	public boolean houe = true;
 	/** Prendre la hache/l'épée de la barre rapide le temps de casser un melon, une citrouille, un bambou. */
 	public boolean meilleurOutil = true;
 

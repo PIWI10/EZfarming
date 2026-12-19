@@ -19,7 +19,8 @@ paquets d'un joueur qui casse et clique à la main.
 - **Allers-retours** (par défaut) : le champ où tu actives est détecté jusqu'à ses bords (terre labourée,
   plantes, rigoles d'eau entre les rangées), même bien plus loin que le rayon. Il le parcourt en couloirs
   parallèles au grand côté, espacés de 5 blocs, en commençant par le coin le plus proche de toi. Il
-  récolte et resème tout ce qui est à portée en passant, ramasse ce qui tombe à moins de 3 blocs, puis fait
+  suit la rangée : seulement une petite fenêtre devant lui dans son couloir (1 bloc derrière, 3,5 devant),
+  puis il avance d'un pas ; il récolte et resème en passant, ramasse ce qui tombe à moins de 3 blocs, puis fait
   demi-tour au bout du champ. Quand le champ a repoussé, il refait une passe. Le panneau affiche le
   couloir en cours (« Couloir 3 / 8 »). Sans ce mode : la plante la plus proche, dans le carré du rayon.
 - **Il se déplace dans la ferme** : il marche jusqu'à la plante suivante puis va chercher ce qui est
@@ -40,6 +41,9 @@ paquets d'un joueur qui casse et clique à la main.
   - il prend la graine dans la main secondaire, la barre rapide, ou au fond de l'inventaire (il l'amène
     alors dans la barre rapide) ;
   - si la terre a disparu (piétinée, retournée), il abandonne ce semis sans s'acharner.
+- **À la houe** : blé, carottes, pommes de terre, betteraves et verrues sont récoltés avec la houe de ta
+  barre rapide (celle qui a le plus de Fortune, jamais une presque cassée). Les graines passent en main
+  secondaire (comme la touche F) : un clic droit sur la terre resème sans lâcher la houe.
 - **Outil adapté** : il prend la hache de la barre rapide pour un melon ou une citrouille, l'épée pour le
   bambou, puis remet ta case d'origine à l'arrêt.
 - **Poudre d'os** (option) : sur les plantes qui poussent encore.

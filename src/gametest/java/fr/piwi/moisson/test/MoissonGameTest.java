@@ -321,9 +321,10 @@ public class MoissonGameTest implements FabricClientGameTest {
 				}
 			}
 		}
-		preparer(ox - 14, -3, null);
+		preparer(ox - 14, -3, "iron_hoe");
 		activer();
 		check(session().couloirs() == 2, "couloirs : " + session().couloirs());
+		double xDepart = ctx.computeOnClient(mc -> mc.player.getX());
 		double xMin = Double.MAX_VALUE;
 		double xMax = -Double.MAX_VALUE;
 		int demiTours = 0;
@@ -344,6 +345,10 @@ public class MoissonGameTest implements FabricClientGameTest {
 				dernierX = x;
 			}
 			fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox, 16)) || !session().isActive();
+			// Il suit la rangée : au bout de 15 s, il a avancé (il ne fait pas tout autour de lui d'abord).
+			if (t == 300) {
+				check(xMax - xDepart >= 4, "n'avance pas le long du couloir : " + (xMax - xDepart) + " blocs en 15 s");
+			}
 		}
 		MoissonClient.LOGGER.info("[test] allers-retours : {} récoltes, {} replantées, x de {} à {}, {} demi-tours",
 				session().recoltes(), session().replantees(), xMin, xMax, demiTours);
@@ -352,6 +357,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(terreIntacte(ox - 12, ox + 12, -3, 3, 25 * 6), "terre labourée écrasée");
 		check(xMin <= ox - 9 && xMax >= ox + 9, "n'a pas parcouru le champ d'un bout à l'autre : x de " + xMin + " à " + xMax);
 		check(demiTours >= 1, "pas d'aller-retour (" + demiTours + " demi-tours)");
+		check(session().recoltesHoue() >= session().recoltes() - 2, "récoltes à la houe : " + session().recoltesHoue() + " sur " + session().recoltes());
+		boolean grainesEnMainGauche = server.computeOnServer(s -> joueur(s).getOffhandItem().is(item("wheat_seeds")));
+		check(grainesEnMainGauche, "les graines ne sont pas passées en main secondaire");
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK allers-retours");
 	}

@@ -100,5 +100,7 @@
 	"moisson.config.ecartCouloirs": "Écart entre couloirs",
 	"moisson.config.ecartCouloirs.aide": "En blocs : chaque couloir couvre les rangées de part et d'autre.",
 	"moisson.config.tailleChampMax": "Taille maximale du champ",
-	"moisson.config.tailleChampMax.aide": "Distance maximale (en blocs) du point d'activation jusqu'au bord du champ."
+	"moisson.config.tailleChampMax.aide": "Distance maximale (en blocs) du point d'activation jusqu'au bord du champ.",
+	"moisson.config.houe": "Récolter à la houe",
+	"moisson.config.houe.aide": "Blé, carottes, pommes de terre, betteraves, verrues : la houe de la barre rapide qui a le plus de Fortune ; les graines passent en main secondaire."
 }

@@ -349,7 +349,7 @@ public final class Session {
 		approche = null;
 		ticksPlein = 0;
 		ticksSansGraines = 0;
-		recoltes = replantees = nonConfirmees = cueillies = engrais = recoltesRefusees = viseesRatees = 0;
+		recoltes = replantees = nonConfirmees = cueillies = engrais = recoltesRefusees = viseesRatees = recoltesHoue = 0;
 		pointVise = null;
 		arriveA = -1;
 		vivantAncre = false;
@@ -415,6 +415,25 @@ public final class Session {
 				Notification.bureau("Moisson", messageArret(raison).getString());
 			}
 		}
+	}
+
+	/**
+	 * Allers-retours, pendant un couloir : seulement ce qui est dans la fenêtre devant soi (on suit la rangée
+	 * au lieu de tout faire autour de soi). Toujours vrai entre deux couloirs et hors de ce mode.
+	 */
+	private boolean dansFenetre(LocalPlayer p, Tache t, MoissonConfig c) {
+		if (passage == null || iPassage >= passage.size() || iPassage % 2 == 0) {
+			return true;
+		}
+		fr.piwi.moisson.logique.Sillons.Point de = passage.get(iPassage - 1);
+		fr.piwi.moisson.logique.Sillons.Point a = passage.get(iPassage);
+		double lx = a.x() - de.x();
+		double lz = a.z() - de.z();
+		double l = Math.hypot(lx, lz);
+		if (l < 1e-6) {
+			return true;
+		}
+		return Planificateur.dansFenetre(t, p.getX(), p.getZ(), lx / l, lz / l, de.x(), de.z(), c.ecartCouloirs / 2.0 + 0.6);
 	}
 
 	private boolean masqueeDepuis(Tache t, long casePieds) {
@@ -597,7 +616,7 @@ public final class Session {
 				Vec3 yeux = p.getEyePosition();
 				long ici = pieds(p).asLong();
 				visee = Planificateur.aPortee(taches, yeux.x, yeux.y, yeux.z, p.getYRot(), c.portee,
-						t -> faisable(p, t) && !masqueeDepuis(t, ici));
+						t -> faisable(p, t) && !masqueeDepuis(t, ici) && dansFenetre(p, t, c));
 				if (visee != null) {
 					commencerVisee(p, visee);
 				}
@@ -803,11 +822,13 @@ public final class Session {
 			return;
 		}
 		BlockPos pos = new BlockPos(t.bx(), t.by(), t.bz());
-		if (t.genre() == Tache.Genre.RECOLTER && MoissonClient.config().meilleurOutil) {
+		if (t.genre() == Tache.Genre.RECOLTER) {
 			BlockState s = monde.getBlockState(pos);
 			Cultures.Famille f = Cultures.famille(s);
-			if (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE) {
+			if (MoissonClient.config().meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
 				meilleurOutil(p, s);
+			} else if (MoissonClient.config().houe && f == Cultures.Famille.SEMIS) {
+				prendreHoue(p);
 			}
 		}
 	}
@@ -1072,6 +1093,10 @@ public final class Session {
 		}
 		derniereCasse = pos.immutable();
 		tickDerniereCasse = tick;
+		LocalPlayer joueur = Minecraft.getInstance().player;
+		if (joueur != null && joueur.getMainHandItem().is(net.minecraft.tags.ItemTags.HOES)) {
+			recoltesHoue++;
+		}
 		noterRecolte(pos);
 		if (trace) {
 			MoissonClient.LOGGER.info("(moisson) récolté {} en {}", etatCasse, pos.toShortString());
@@ -1177,6 +1202,19 @@ public final class Session {
 		if (p.getOffhandItem().is(item)) {
 			return InteractionHand.OFF_HAND;
 		}
+		// Houe en main et main secondaire libre : les graines y vont (comme la touche F dans l'inventaire),
+		// on resème ensuite d'un clic droit sans lâcher la houe.
+		if (MoissonClient.config().houe && GRAINES.contains(item) && p.getMainHandItem().is(net.minecraft.tags.ItemTags.HOES)
+				&& p.getOffhandItem().isEmpty()) {
+			Inventory inv = p.getInventory();
+			for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+				if (inv.getItem(slot).is(item)) {
+					int caseMenu = slot < Inventory.SELECTION_SIZE ? net.minecraft.world.inventory.InventoryMenu.USE_ROW_SLOT_START + slot : slot;
+					mc.gameMode.handleContainerInput(p.inventoryMenu.containerId, caseMenu, 40, ContainerInput.SWAP, p);
+					return null;
+				}
+			}
+		}
 		if (p.getMainHandItem().is(item)) {
 			return InteractionHand.MAIN_HAND;
 		}
@@ -1233,6 +1271,47 @@ public final class Session {
 			}
 		}
 		return InteractionHand.MAIN_HAND;
+	}
+
+	/** La houe de la barre rapide (le plus de Fortune, jamais une presque cassée), si on n'en tient pas déjà une. */
+	private void prendreHoue(LocalPlayer p) {
+		if (houeUtilisable(p.getMainHandItem())) {
+			return;
+		}
+		Inventory inv = p.getInventory();
+		int meilleure = -1;
+		int fortune = -1;
+		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
+			ItemStack stack = inv.getItem(slot);
+			if (houeUtilisable(stack) && fortune(stack) > fortune) {
+				meilleure = slot;
+				fortune = fortune(stack);
+			}
+		}
+		if (meilleure >= 0) {
+			selectionner(inv, meilleure);
+		}
+	}
+
+	private static boolean houeUtilisable(ItemStack stack) {
+		return stack.is(net.minecraft.tags.ItemTags.HOES)
+				&& (!stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 5);
+	}
+
+	private static int fortune(ItemStack stack) {
+		for (var e : stack.getEnchantments().entrySet()) {
+			if (e.getKey().is(net.minecraft.world.item.enchantment.Enchantments.FORTUNE)) {
+				return e.getIntValue();
+			}
+		}
+		return 0;
+	}
+
+	/** Récoltes faites houe en main (pour les tests et le bilan). */
+	private int recoltesHoue;
+
+	public int recoltesHoue() {
+		return recoltesHoue;
 	}
 
 	/** La hache pour un melon, l'épée pour un bambou… si la barre rapide en a une. */

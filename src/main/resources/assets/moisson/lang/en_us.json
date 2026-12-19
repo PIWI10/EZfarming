@@ -100,5 +100,7 @@
 	"moisson.config.ecartCouloirs": "Distance between lanes",
 	"moisson.config.ecartCouloirs.aide": "In blocks: each lane covers the rows on both sides.",
 	"moisson.config.tailleChampMax": "Largest field",
-	"moisson.config.tailleChampMax.aide": "Largest distance (in blocks) from where you switch it on to the edge of the field."
+	"moisson.config.tailleChampMax.aide": "Largest distance (in blocks) from where you switch it on to the edge of the field.",
+	"moisson.config.houe": "Harvest with a hoe",
+	"moisson.config.houe.aide": "Wheat, carrots, potatoes, beetroots, nether wart: the hotbar hoe with the most Fortune; seeds go to the off hand."
 }
