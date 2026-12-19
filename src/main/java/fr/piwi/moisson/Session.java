@@ -1279,6 +1279,14 @@ public final class Session {
 		float avant = p.getXRot();
 		p.setYRot(p.getYRot() + dl);
 		p.setXRot(Math.clamp(p.getXRot() + dt, -90f, 90f));
+		if (trace) {
+			double aCoup = Math.hypot(dl - main.vLacet, (p.getXRot() - avant) - main.vTangage);
+			if (aCoup > 6) {
+				MoissonClient.LOGGER.info("(moisson) à-coup caméra {} (vitesse {} {} → {} {}), état {}, visée {}, balayage {}",
+						String.format(java.util.Locale.ROOT, "%.1f", aCoup), main.vLacet, main.vTangage, dl, p.getXRot() - avant,
+						etat, visee != null, cibleBalayage != null);
+			}
+		}
 		// La vitesse réelle de la caméra (après l'arrondi de la souris), d'où partira le prochain pas.
 		main.vLacet = dl;
 		main.vTangage = p.getXRot() - avant;
@@ -1717,8 +1725,40 @@ public final class Session {
 	// ------------------------------------------------------------------ marche
 
 	/** La case des pieds (debout sur de la terre labourée, haute de 15/16, les pieds sont au-dessus). */
-	private static BlockPos pieds(LocalPlayer p) {
-		return BlockPos.containing(p.getX(), p.getY() + 0.2, p.getZ());
+	/**
+	 * La case où le joueur se tient. Accroupi au bord d'une rigole, son centre peut dépasser au-dessus de
+	 * l'eau : c'est alors la case voisine qui le porte (sinon le chemin partirait de l'eau et il resterait
+	 * suspendu au bord).
+	 */
+	private BlockPos pieds(LocalPlayer p) {
+		BlockPos ici = BlockPos.containing(p.getX(), p.getY() + 0.2, p.getZ());
+		if (monde == null || !p.onGround()) {
+			return ici;
+		}
+		Terrain t = new Terrain();
+		if (t.debout(ici.getX(), ici.getY(), ici.getZ())) {
+			return ici;
+		}
+		BlockPos meilleure = ici;
+		double meilleureDistance = Double.MAX_VALUE;
+		double demi = p.getBbWidth() / 2.0;
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				int x = ici.getX() + dx;
+				int z = ici.getZ() + dz;
+				// Seules les cases que la boîte du joueur recouvre peuvent le porter.
+				boolean sous = p.getX() + demi > x && p.getX() - demi < x + 1 && p.getZ() + demi > z && p.getZ() - demi < z + 1;
+				if (!sous || !t.debout(x, ici.getY(), z)) {
+					continue;
+				}
+				double d = Math.hypot(x + 0.5 - p.getX(), z + 0.5 - p.getZ());
+				if (d < meilleureDistance) {
+					meilleureDistance = d;
+					meilleure = new BlockPos(x, ici.getY(), z);
+				}
+			}
+		}
+		return meilleure;
 	}
 
 	private void marcher(Minecraft mc, LocalPlayer p, MoissonConfig c) {
@@ -1733,6 +1773,12 @@ public final class Session {
 				// Au bout de la ligne : la suivante à côté, dans l'autre sens ; sinon on s'arrête.
 				if (c.ligneRetour && ligneSuivante(c)) {
 					enRoute = planifierLigne(p, c);
+				}
+				// Une case de la ligne encore à faire (restée derrière, semis pas encore possible au passage) :
+				// on y retourne avant de s'arrêter. La zone ne contient que la ligne.
+				if (!enRoute && taches.stream().anyMatch(t -> (t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
+						&& !ignoree(t) && faisable(p, t))) {
+					enRoute = planifier(p, c);
 				}
 				if (!enRoute) {
 					arreter(mc, Raison.LIGNE);
