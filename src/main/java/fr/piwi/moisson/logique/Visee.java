@@ -23,7 +23,12 @@ public final class Visee {
 
 	/** Un nouveau geste commence (nouvelle cible) : une autre « main ». */
 	public void nouveauGeste() {
-		douceur = 0.32f + random.nextFloat() * 0.25f;
+		nouveauGeste(false);
+	}
+
+	/** {@code enchaine} : la plante d'à côté dans une rangée, un geste plus vif (la tête bouge à peine). */
+	public void nouveauGeste(boolean enchaine) {
+		douceur = enchaine ? 0.55f + random.nextFloat() * 0.25f : 0.32f + random.nextFloat() * 0.25f;
 	}
 
 	/**

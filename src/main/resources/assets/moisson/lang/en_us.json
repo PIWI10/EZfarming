@@ -102,5 +102,12 @@
 	"moisson.config.tailleChampMax": "Largest field",
 	"moisson.config.tailleChampMax.aide": "Largest distance (in blocks) from where you switch it on to the edge of the field.",
 	"moisson.config.houe": "Harvest with a hoe",
-	"moisson.config.houe.aide": "Wheat, carrots, potatoes, beetroots, nether wart: the hotbar hoe with the most Fortune; seeds go to the off hand."
+	"moisson.config.houe.aide": "Wheat, carrots, potatoes, beetroots, nether wart: the hotbar hoe with the most Fortune; seeds go to the off hand.",
+	"key.moisson.ligne": "Straight line ahead (on / off)",
+	"moisson.stop.ligne": "Moisson: end of the row (%s harvested, %s replanted)",
+	"moisson.ligne.rien": "Moisson: no field ahead of you",
+	"moisson.config.ligneRetour": "Straight line: come back along the next row",
+	"moisson.config.ligneRetour.aide": "At the end of the line (F7), it moves over by one lane and comes back, and so on to the edge of the field. Otherwise: one way only.",
+	"moisson.config.balayage": "Sweep the row",
+	"moisson.config.balayage.aide": "In a lane, the view sweeps the row and it clicks whatever passes under the crosshair (like holding the button), instead of aiming at each plant. Much faster."
 }

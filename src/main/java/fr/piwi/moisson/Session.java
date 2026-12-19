@@ -279,6 +279,36 @@ public final class Session {
 	 * fois le chat fermé (sinon la ferme se mettrait aussitôt en pause).
 	 */
 	private boolean demarrageDemande;
+	/** Ligne droite : demandée (touche F7 ou /moisson ligne), et en cours. */
+	private boolean ligneDemandee;
+	private boolean ligneDroite;
+
+	/** F7 : la ligne droite devant soi (ou coupe la ferme si elle tourne). */
+	void toggleLigne(Minecraft mc) {
+		if (active) {
+			arreter(mc, Raison.MANUEL);
+		} else {
+			ligneDemandee = true;
+			demarrer(mc);
+		}
+	}
+
+	/** /moisson ligne : démarre au tick suivant, une fois le chat fermé. */
+	public void demarrerLigneDepuisCommande() {
+		if (!active) {
+			ligneDemandee = true;
+			demarrageDemande = true;
+		}
+	}
+
+	public boolean ligneDroite() {
+		return ligneDroite;
+	}
+
+	/** Ligne droite : combien de lignes commencées (aller, retour…). */
+	public int lignesFaites() {
+		return lignes;
+	}
 
 	public void demarrerDepuisCommande() {
 		if (!active) {
@@ -323,7 +353,15 @@ public final class Session {
 		maxY = origine.getY() + c.hauteur;
 		passage = null;
 		iPassage = 0;
-		if (c.allersRetours) {
+		ligneDroite = ligneDemandee;
+		ligneDemandee = false;
+		if (ligneDroite) {
+			if (!tracerLigne(p, c)) {
+				active = false;
+				p.sendOverlayMessage(Component.translatable("moisson.ligne.rien"));
+				return;
+			}
+		} else if (c.allersRetours) {
 			int[] champ = detecterChamp(p, c);
 			if (champ != null) {
 				// La zone s'étend au champ entier (une marge pour marcher autour) ; le carré du rayon reste
@@ -422,8 +460,12 @@ public final class Session {
 	 * au lieu de tout faire autour de soi). Toujours vrai entre deux couloirs et hors de ce mode.
 	 */
 	private boolean dansFenetre(LocalPlayer p, Tache t, MoissonConfig c) {
-		if (passage == null || iPassage >= passage.size() || iPassage % 2 == 0) {
+		if (passage == null || iPassage >= passage.size()) {
 			return true;
+		}
+		if (iPassage % 2 == 0) {
+			// En route vers le début d'un couloir : on y va, sans s'arrêter en chemin.
+			return false;
 		}
 		fr.piwi.moisson.logique.Sillons.Point de = passage.get(iPassage - 1);
 		fr.piwi.moisson.logique.Sillons.Point a = passage.get(iPassage);
@@ -433,7 +475,195 @@ public final class Session {
 		if (l < 1e-6) {
 			return true;
 		}
-		return Planificateur.dansFenetre(t, p.getX(), p.getZ(), lx / l, lz / l, de.x(), de.z(), c.ecartCouloirs / 2.0 + 0.6);
+		// En balayage, la visée précise ne reprend que ce qui est resté derrière ; le reste passe sous le viseur.
+		boolean balaye = c.balayage && !balayageHS;
+		return Planificateur.dansFenetre(t, p.getX(), p.getZ(), lx / l, lz / l, de.x(), de.z(), c.ecartCouloirs / 2.0 + 0.1,
+				balaye ? -2.5 : -1.0, balaye ? -1.0 : 2.0);
+	}
+
+	// ------------------------------------------------------------------ balayage d'une rangée
+
+	private double phaseBalayage;
+	private long dernierGesteBalayage;
+	private long tenirRegardJusqua;
+	private long prochainCoup;
+	/** Le balayage n'avance plus dans ce couloir (obstacle) : la marche normale prend le relais jusqu'au suivant. */
+	private boolean balayageHS;
+	private int couloirBalaye = -1;
+	private double meilleureAvance;
+	private int ticksSansAvance;
+
+	/** L'axe du couloir en cours : {ux, uz, début x, début z, fin x, fin z}, ou null. */
+	private double[] axeCouloir() {
+		if (!enCouloir()) {
+			return null;
+		}
+		fr.piwi.moisson.logique.Sillons.Point de = passage.get(iPassage - 1);
+		fr.piwi.moisson.logique.Sillons.Point a = passage.get(iPassage);
+		double lx = a.x() - de.x();
+		double lz = a.z() - de.z();
+		double l = Math.hypot(lx, lz);
+		return l < 1e-6 ? null : new double[] {lx / l, lz / l, de.x(), de.z(), a.x(), a.z()};
+	}
+
+	/**
+	 * Un tick de balayage : la caméra va et vient sur la bande du couloir (de gauche à droite, de près à
+	 * loin), et ce qui passe sous le viseur est traité (plante mûre cassée, case vide resemée). On avance
+	 * dans l'axe du couloir (en pas de côté si l'on regarde ailleurs) quand il n'y a plus rien juste devant.
+	 * Faux : la marche normale reprend la main ce tick (objet à ramasser, plante restée derrière, obstacle).
+	 */
+	private boolean balayer(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		double[] a = axeCouloir();
+		if (a == null) {
+			return false;
+		}
+		if (couloirBalaye != iPassage) {
+			couloirBalaye = iPassage;
+			balayageHS = false;
+			dernierGesteBalayage = tick;
+			meilleureAvance = -Double.MAX_VALUE;
+			ticksSansAvance = 0;
+		}
+		if (balayageHS) {
+			return false;
+		}
+		double ux = a[0];
+		double uz = a[1];
+		double largeur = c.ecartCouloirs / 2.0 + 0.1;
+		for (Tache t : taches) {
+			// Ce qui est resté derrière (plus d'un bloc) : la visée précise s'en charge. Les objets tombés sont
+			// ramassés en marchant, et au bout du couloir pour ceux d'à côté.
+			if ((t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
+					&& Planificateur.dansFenetre(t, p.getX(), p.getZ(), ux, uz, a[2], a[3], largeur, -2.5, -1.0) && faisable(p, t)) {
+				return false;
+			}
+		}
+		// Le regard : va-et-vient en travers de la bande, plus ou moins loin devant (une courbe de Lissajous).
+		float base = Regard.lacet(ux, uz);
+		// Juste après une plante cassée, le regard reste sur place : le clic suivant tombe sur la terre (on resème).
+		if (tick >= tenirRegardJusqua) {
+			phaseBalayage += 0.26 + random.nextDouble() * 0.08;
+		}
+		float cibleLacet = base + (float) (65 * Math.sin(phaseBalayage));
+		float cibleTangage = (float) (52 + 16 * Math.sin(phaseBalayage * 0.53 + 1.3));
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, 22f);
+		tourner(p, r[0], r[1]);
+		vivantAncre = false;
+		etat = "récolte";
+		// Le clic : sur ce que le viseur touche, par rafales (comme un clic tenu, 4 à 7 par seconde).
+		if (tick >= prochainCoup && pause == 0) {
+			BlockHitResult hit = rayon(p);
+			if (hit != null && gesteSousViseur(mc, p, c, hit, a, largeur)) {
+				prochainCoup = tick + 2 + random.nextInt(3);
+				dernierGesteBalayage = tick;
+			}
+		}
+		// La marche : on reste tant qu'il y a du travail juste devant.
+		boolean travail = false;
+		for (Tache t : taches) {
+			double min = t.genre() == Tache.Genre.REPLANTER ? -1.0 : -0.2;
+			if ((t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
+					&& Planificateur.dansFenetre(t, p.getX(), p.getZ(), ux, uz, a[2], a[3], largeur, min, 1.4) && faisable(p, t)) {
+				travail = true;
+				break;
+			}
+		}
+		// Du travail devant que le balayage n'atteint pas (trop sur le côté) : au bout de 1,5 s sans geste, on
+		// avance quand même ; ce qui reste passera derrière et la visée précise le reprendra.
+		if (travail && tick - dernierGesteBalayage > 30) {
+			travail = false;
+		}
+		marche = true;
+		mc.options.keyShift.setDown(presDUnTrou(pieds(p)));
+		double dx = a[4] - p.getX();
+		double dz = a[5] - p.getZ();
+		double d = Math.hypot(dx, dz);
+		if (travail) {
+			mc.options.keyUp.setDown(false);
+			mc.options.keyDown.setDown(false);
+			mc.options.keyLeft.setDown(false);
+			mc.options.keyRight.setDown(false);
+			ticksSansAvance = 0;
+			return true;
+		}
+		if (d <= 1.2 || piqueDevant(p, dx / d, dz / d)) {
+			// Au bout du couloir (ou devant un buisson qui pique) : la suite (couloir suivant, ligne de retour).
+			iPassage++;
+			lacher(mc);
+			return true;
+		}
+		double avance = (p.getX() - a[2]) * ux + (p.getZ() - a[3]) * uz;
+		if (avance > meilleureAvance + 0.05) {
+			meilleureAvance = avance;
+			ticksSansAvance = 0;
+		} else if (++ticksSansAvance > 60) {
+			// Bloqué (un obstacle dans l'axe) : la marche normale contournera, jusqu'au couloir suivant.
+			balayageHS = true;
+			lacher(mc);
+			return false;
+		}
+		// Vers la fin du couloir, quelle que soit la direction du regard : avant/arrière et pas de côté.
+		double rel = Math.toRadians(Regard.ecart(p.getYRot(), Regard.lacet(dx, dz)));
+		double av = Math.cos(rel);
+		double cote = Math.sin(rel);
+		mc.options.keyUp.setDown(av > 0.38);
+		mc.options.keyDown.setDown(av < -0.38);
+		mc.options.keyRight.setDown(cote > 0.38);
+		mc.options.keyLeft.setDown(cote < -0.38);
+		return true;
+	}
+
+	/** Ce que le viseur touche, dans la bande du couloir : une plante mûre (cassée) ou une case à resemer (semée). */
+	private boolean gesteSousViseur(Minecraft mc, LocalPlayer p, MoissonConfig c, BlockHitResult hit, double[] a, double largeur) {
+		BlockPos pos = hit.getBlockPos();
+		if (!p.isWithinBlockInteractionRange(pos, 0.0)) {
+			return false;
+		}
+		Tache ici = Tache.bloc(Tache.Genre.RECOLTER, pos.getX(), pos.getY(), pos.getZ());
+		if (!Planificateur.dansFenetre(ici, p.getX(), p.getZ(), a[0], a[1], a[2], a[3], largeur, -1.0, 2.6)) {
+			return false;
+		}
+		BlockState s = monde.getBlockState(pos);
+		Cultures.Famille f = Cultures.famille(s);
+		if (f != null && f != Cultures.Famille.BAIES && Cultures.activee(f, c) && Cultures.mure(monde, pos, s, f) && !ignoree(ici)) {
+			if (f == Cultures.Famille.SEMIS && c.houe) {
+				prendreHoue(p);
+			} else if (c.meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
+				meilleurOutil(p, s);
+			}
+			taches.removeIf(t -> t.genre() == Tache.Genre.RECOLTER && t.cle() == ici.cle());
+			commencerCasse(mc, p, pos, hit.getDirection());
+			tenirRegardJusqua = tick + 3 + random.nextInt(2);
+			return true;
+		}
+		if (hit.getDirection() == Direction.UP) {
+			BlockPos case_ = pos.above();
+			Semis semis = aSemer.get(case_.asLong());
+			if (semis != null && semis.verifierA == 0 && monde.getBlockState(case_).isAir()
+					&& Cultures.support(case_, semis.jeune).equals(pos) && Cultures.solOk(monde, case_, semis.jeune)) {
+				InteractionHand main = prendre(mc, p, semis.graine);
+				if (main == null) {
+					return false;
+				}
+				taches.removeIf(t -> t.genre() == Tache.Genre.REPLANTER && t.cle() == Tache.cleBloc(case_.getX(), case_.getY(), case_.getZ()));
+				semer(mc, p, case_, main, hit);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Dans un couloir (allers-retours ou ligne droite), en train de suivre la rangée. */
+	private boolean enCouloir() {
+		return passage != null && iPassage < passage.size() && iPassage % 2 == 1;
+	}
+
+	/** Le délai entre deux gestes : en rangée, deux fois plus court (on enchaîne les plantes), jamais nul. */
+	private int delaiEntreGestes(MoissonConfig c) {
+		if (enCouloir()) {
+			return rythme.delai(Math.max(1, c.delaiMin / 2), Math.max(1, c.delaiMax / 2));
+		}
+		return rythme.delai(c.delaiMin, c.delaiMax);
 	}
 
 	private boolean masqueeDepuis(Tache t, long casePieds) {
@@ -526,6 +756,8 @@ public final class Session {
 			demarrageDemande = false;
 			if (!active) {
 				demarrer(mc);
+			} else {
+				ligneDemandee = false;
 			}
 		}
 		if (!active) {
@@ -539,6 +771,15 @@ public final class Session {
 		tick++;
 		if (tick % 20 == 0) {
 			ecrireEtat(mc, null);
+		}
+		if (trace && tick % 40 == 0) {
+			long mures = taches.stream().filter(t -> t.genre() == Tache.Genre.RECOLTER).count();
+			long aSemerFaisables = taches.stream().filter(t -> t.genre() == Tache.Genre.REPLANTER && faisable(p, t)).count();
+			long objets = taches.stream().filter(t -> t.genre() == Tache.Genre.RAMASSER).count();
+			MoissonClient.LOGGER.info("(moisson) suivi : pos {} {}, état {}, passage {}/{}, couloir {}, balayageHS {}, visée {}, chemin {}, approche {}, pause {}, mûres {}, à semer {}, objets {}, graines main gauche {}",
+					String.format(java.util.Locale.ROOT, "%.1f", p.getX()), String.format(java.util.Locale.ROOT, "%.1f", p.getZ()), etat,
+					iPassage, passage == null ? 0 : passage.size(), enCouloir(), balayageHS, visee, chemin == null ? "-" : etape + "/" + chemin.size(),
+					approche != null, pause, mures, aSemerFaisables, objets, p.getOffhandItem());
 		}
 		Raison raison = surveiller(p, mc.level);
 		if (raison == Raison.DEGATS && trace) {
@@ -605,6 +846,15 @@ public final class Session {
 		}
 		if (pause > 0) {
 			pause--;
+		}
+
+		// 0. Dans un couloir : on balaie la rangée du regard.
+		if (c.balayage && enCouloir() && visee == null && balayer(mc, p, c)) {
+			verifierPlein(mc, p, c);
+			if (active) {
+				verifierFin(mc, p, c);
+			}
+			return;
 		}
 
 		// 1. Une tâche à portée de bras.
@@ -813,7 +1063,7 @@ public final class Session {
 
 	/** Une nouvelle cible : un point au hasard dessus, une autre « main », l'outil choisi tout de suite. */
 	private void commencerVisee(LocalPlayer p, Tache t) {
-		geste.nouveauGeste();
+		geste.nouveauGeste(enCouloir());
 		pointVise = pointVisible(p, t);
 		arriveA = -1;
 		essaisVisee = 0;
@@ -885,7 +1135,7 @@ public final class Session {
 		}
 		executer(mc, p, t, main, hit);
 		visee = null;
-		pause = rythme.delai(c.delaiMin, c.delaiMax);
+		pause = delaiEntreGestes(c);
 	}
 
 	/**
@@ -1109,7 +1359,7 @@ public final class Session {
 			taches.add(tacheSemis(aSemer.get(pos.asLong())));
 		}
 		casse = null;
-		pause = rythme.delai(c.delaiMin, c.delaiMax);
+		pause = delaiEntreGestes(c);
 	}
 
 	private void semer(Minecraft mc, LocalPlayer p, BlockPos pos, InteractionHand main, BlockHitResult hit) {
@@ -1154,7 +1404,8 @@ public final class Session {
 						semis.empecheDepuis = tick;
 					} else if (tick - semis.empecheDepuis > OUBLI_SEMIS) {
 						if (trace) {
-							MoissonClient.LOGGER.info("(moisson) semis oublié en {} : {}", semis.pos.toShortString(), ici);
+							MoissonClient.LOGGER.info("(moisson) semis oublié en {} : {}, support {} = {}", semis.pos.toShortString(), ici,
+									Cultures.support(semis.pos, semis.jeune).toShortString(), monde.getBlockState(Cultures.support(semis.pos, semis.jeune)));
 						}
 						it.remove();
 					}
@@ -1369,7 +1620,21 @@ public final class Session {
 		}
 		if (chemin == null || etape >= chemin.size()) {
 			chemin = null;
-			if (!planifierLigne(p, c) && !planifier(p, c)) {
+			boolean enRoute = planifierLigne(p, c);
+			if (!enRoute && ligneDroite && passage != null && iPassage >= passage.size()) {
+				// Au bout de la ligne : la suivante à côté, dans l'autre sens ; sinon on s'arrête.
+				if (c.ligneRetour && ligneSuivante(c)) {
+					enRoute = planifierLigne(p, c);
+				}
+				if (!enRoute) {
+					arreter(mc, Raison.LIGNE);
+					return;
+				}
+			}
+			if (!enRoute && !ligneDroite) {
+				enRoute = planifier(p, c);
+			}
+			if (!enRoute) {
 				lacher(mc);
 				etat = "attend";
 				attendreVivant(p, c);
@@ -1435,7 +1700,10 @@ public final class Session {
 		// Près d'un trou (l'eau d'irrigation) : accroupi, on ne peut pas tomber du bord.
 		mc.options.keyShift.setDown(presDUnTrou(cible) || presDUnTrou(pieds(p)));
 		boolean monte = cible.y() > pieds(p).getY() && p.onGround();
-		mc.options.keyJump.setDown(monte || (ticksSansProgres == BLOQUE_SAUT && p.onGround()));
+		// Un saut sur place qui retombe sur de la terre labourée l'écrase (une fois sur deux ou plus) : pour se
+		// décoincer, jamais debout sur de la terre labourée. Monter d'un bloc reste permis (on atterrit plus haut).
+		boolean surTerre = monde.getBlockState(BlockPos.containing(p.getX(), p.getY() - 0.2, p.getZ())).getBlock() instanceof FarmlandBlock;
+		mc.options.keyJump.setDown(monte || (ticksSansProgres == BLOQUE_SAUT && p.onGround() && !surTerre));
 		marche = true;
 	}
 
@@ -1566,10 +1834,160 @@ public final class Session {
 		return false;
 	}
 
+	/**
+	 * Ligne droite : dans la direction du regard (arrondie au point cardinal), jusqu'où va le champ devant
+	 * soi (une rigole d'un ou deux blocs ne l'arrête pas). La zone devient la bande de cette ligne.
+	 */
+	private boolean tracerLigne(LocalPlayer p, MoissonConfig c) {
+		ligneSens = Direction.fromYRot(p.getYRot());
+		ligneCote = null;
+		lignes = 0;
+		BlockPos ici = pieds(p);
+		ligneY = ici.getY();
+		BlockPos fin = boutDeLigne(ici, ligneSens, c);
+		if (fin == null) {
+			return false;
+		}
+		poserLigne(ici, fin, c, false);
+		return true;
+	}
+
+	/** Ligne droite : le sens de marche de la ligne en cours, le côté où l'on se décale, et combien on en a fait. */
+	private Direction ligneSens;
+	private Direction ligneCote;
+	private int lignes;
+	private int ligneY;
+
+	/** Jusqu'où va le champ devant {@code depart} dans le sens {@code d} (une rigole d'un ou deux blocs ne l'arrête pas). */
+	private BlockPos boutDeLigne(BlockPos depart, Direction d, MoissonConfig c) {
+		int y = depart.getY();
+		int dernier = 0;
+		int trou = 0;
+		for (int k = 1; k <= c.tailleChampMax; k++) {
+			if (estChamp(depart.getX() + d.getStepX() * k, y, depart.getZ() + d.getStepZ() * k, true)) {
+				dernier = k;
+				trou = 0;
+			} else if (++trou > 2) {
+				break;
+			}
+		}
+		return dernier == 0 ? null : depart.relative(d, dernier);
+	}
+
+	/**
+	 * La ligne de {@code debut} à {@code fin} devient le passage ; la zone s'étend à sa bande. {@code allerAuDebut} :
+	 * on n'y est pas encore (on s'y rend d'abord, sans travailler en route).
+	 */
+	private void poserLigne(BlockPos debut, BlockPos fin, MoissonConfig c, boolean allerAuDebut) {
+		passage = new ArrayList<>(List.of(new fr.piwi.moisson.logique.Sillons.Point(debut.getX() + 0.5, debut.getZ() + 0.5),
+				new fr.piwi.moisson.logique.Sillons.Point(fin.getX() + 0.5, fin.getZ() + 0.5)));
+		iPassage = allerAuDebut ? 0 : 1;
+		lignes++;
+		int large = c.ecartCouloirs / 2 + 1;
+		boolean leLongDeX = ligneSens.getStepX() != 0;
+		int x0 = Math.min(debut.getX(), fin.getX()) - (leLongDeX ? 1 : large);
+		int x1 = Math.max(debut.getX(), fin.getX()) + (leLongDeX ? 1 : large);
+		int z0 = Math.min(debut.getZ(), fin.getZ()) - (leLongDeX ? large : 1);
+		int z1 = Math.max(debut.getZ(), fin.getZ()) + (leLongDeX ? large : 1);
+		if (lignes == 1) {
+			minX = x0;
+			maxX = x1;
+			minZ = z0;
+			maxZ = z1;
+		} else {
+			minX = Math.min(minX, x0);
+			maxX = Math.max(maxX, x1);
+			minZ = Math.min(minZ, z0);
+			maxZ = Math.max(maxZ, z1);
+		}
+		MoissonClient.LOGGER.info("(moisson) Ligne {} vers {} : de {} à {}", lignes, ligneSens, debut.toShortString(), fin.toShortString());
+	}
+
+	/**
+	 * Au bout d'une ligne : la suivante, décalée d'un couloir du côté où le champ continue, dans l'autre sens
+	 * (aller, retour à côté, aller…). Faux s'il n'y a plus de champ à côté.
+	 */
+	private boolean ligneSuivante(MoissonConfig c) {
+		fr.piwi.moisson.logique.Sillons.Point p = passage.get(passage.size() - 1);
+		BlockPos fin = BlockPos.containing(p.x(), ligneY, p.z());
+		int ecart = c.ecartCouloirs;
+		if (ligneCote == null) {
+			// La première fois : le côté où il y a le plus de champ.
+			Direction droite = ligneSens.getClockWise();
+			int aDroite = 0;
+			int aGauche = 0;
+			for (int k = 1; k <= ecart; k++) {
+				aDroite += estChamp(fin.getX() + droite.getStepX() * k, fin.getY(), fin.getZ() + droite.getStepZ() * k, false) ? 1 : 0;
+				aGauche += estChamp(fin.getX() - droite.getStepX() * k, fin.getY(), fin.getZ() - droite.getStepZ() * k, false) ? 1 : 0;
+			}
+			if (aDroite == 0 && aGauche == 0) {
+				return false;
+			}
+			ligneCote = aDroite >= aGauche ? droite : droite.getOpposite();
+		}
+		// Le début de la ligne suivante : un couloir plus loin ; au bord du champ, un peu moins.
+		BlockPos debut = null;
+		for (int k = ecart; k >= Math.max(2, ecart / 2 + 1) && debut == null; k--) {
+			BlockPos essai = fin.relative(ligneCote, k);
+			if (estChamp(essai.getX(), essai.getY(), essai.getZ(), false)) {
+				debut = essai;
+			}
+		}
+		if (debut == null) {
+			return false;
+		}
+		Direction retour = ligneSens.getOpposite();
+		BlockPos bout = boutDeLigne(debut, retour, c);
+		if (bout == null) {
+			return false;
+		}
+		ligneSens = retour;
+		poserLigne(debut, bout, c, true);
+		return true;
+	}
+
 	/** Une passe complète du champ, en commençant par le coin le plus proche. */
 	private void nouvellePasse(LocalPlayer p, MoissonConfig c) {
-		passage = fr.piwi.moisson.logique.Sillons.parcours(champX0, champZ0, champX1, champZ1, c.ecartCouloirs, p.getX(), p.getZ());
+		passage = new ArrayList<>(fr.piwi.moisson.logique.Sillons.parcours(champX0, champZ0, champX1, champZ1, c.ecartCouloirs, p.getX(), p.getZ()));
+		eviterLesRigoles(pieds(p).getY());
 		iPassage = 0;
+	}
+
+	/**
+	 * Un couloir qui passe sur une rigole d'eau (ou un autre obstacle) est décalé d'un bloc vers la rangée
+	 * voisine la plus praticable : on ne longe pas l'eau à moitié au-dessus (on y tomberait en fin de
+	 * couloir, et en ressortant d'un saut on écraserait la terre labourée).
+	 */
+	private void eviterLesRigoles(int y) {
+		Terrain terrain = new Terrain();
+		for (int i = 0; i + 1 < passage.size(); i += 2) {
+			fr.piwi.moisson.logique.Sillons.Point a = passage.get(i);
+			fr.piwi.moisson.logique.Sillons.Point b = passage.get(i + 1);
+			boolean leLongDeX = Math.abs(a.z() - b.z()) < 1e-6;
+			int meilleur = 0;
+			int moinsDObstacles = Integer.MAX_VALUE;
+			for (int d : new int[] {0, -1, 1}) {
+				int obstacles = 0;
+				int de = (int) Math.floor(leLongDeX ? Math.min(a.x(), b.x()) : Math.min(a.z(), b.z()));
+				int a2 = (int) Math.floor(leLongDeX ? Math.max(a.x(), b.x()) : Math.max(a.z(), b.z()));
+				int travers = (int) Math.floor(leLongDeX ? a.z() : a.x()) + d;
+				for (int k = de; k <= a2; k++) {
+					if (!(leLongDeX ? terrain.debout(k, y, travers) : terrain.debout(travers, y, k))) {
+						obstacles++;
+					}
+				}
+				if (obstacles < moinsDObstacles) {
+					moinsDObstacles = obstacles;
+					meilleur = d;
+				}
+			}
+			if (meilleur != 0) {
+				double dx = leLongDeX ? 0 : meilleur;
+				double dz = leLongDeX ? meilleur : 0;
+				passage.set(i, new fr.piwi.moisson.logique.Sillons.Point(a.x() + dx, a.z() + dz));
+				passage.set(i + 1, new fr.piwi.moisson.logique.Sillons.Point(b.x() + dx, b.z() + dz));
+			}
+		}
 	}
 
 	/**
@@ -1584,10 +2002,12 @@ public final class Session {
 		BlockPos ici = pieds(p);
 		Chemin.Case depart = new Chemin.Case(ici.getX(), ici.getY(), ici.getZ());
 		Terrain terrain = new Terrain();
-		// Ce qui est tombé à moins de 3 blocs : on fait le détour.
+		// Ce qui est tombé à moins de 3 blocs : on fait le détour — dans un couloir ou après la passe, pas en
+		// route vers un couloir (on courrait d'objet en objet sans jamais commencer).
 		List<Tache> proches = new ArrayList<>();
+		boolean enRouteVersCouloir = iPassage < passage.size() && iPassage % 2 == 0;
 		for (Tache t : taches) {
-			if (t.genre() == Tache.Genre.RAMASSER && Math.hypot(t.x() - p.getX(), t.z() - p.getZ()) <= 3.0) {
+			if (!enRouteVersCouloir && t.genre() == Tache.Genre.RAMASSER && Math.hypot(t.x() - p.getX(), t.z() - p.getZ()) <= 3.0) {
 				proches.add(t);
 			}
 		}
@@ -1617,7 +2037,10 @@ public final class Session {
 				return true;
 			}
 		}
-		// Passe finie : quand le champ a repoussé, on en refait une.
+		// Passe finie : quand le champ a repoussé, on en refait une (pas en ligne droite : c'est fini).
+		if (iPassage >= passage.size() && ligneDroite) {
+			return false;
+		}
 		if (iPassage >= passage.size()) {
 			int mures = 0;
 			for (Tache t : taches) {
@@ -1634,7 +2057,9 @@ public final class Session {
 		}
 		while (iPassage < passage.size()) {
 			fr.piwi.moisson.logique.Sillons.Point but = passage.get(iPassage);
-			if (Math.hypot(but.x() - p.getX(), but.z() - p.getZ()) <= 1.2) {
+			// Le début d'un couloir est atteint d'un peu plus loin : on commence à travailler en y entrant.
+			double atteint = iPassage % 2 == 0 ? 2.5 : 1.2;
+			if (Math.hypot(but.x() - p.getX(), but.z() - p.getZ()) <= atteint) {
 				iPassage++;
 				continue;
 			}
@@ -1830,6 +2255,9 @@ public final class Session {
 
 	private void lacher(Minecraft mc) {
 		if (marche) {
+			mc.options.keyDown.setDown(false);
+			mc.options.keyLeft.setDown(false);
+			mc.options.keyRight.setDown(false);
 			mc.options.keyUp.setDown(false);
 			mc.options.keyShift.setDown(false);
 			mc.options.keyJump.setDown(false);

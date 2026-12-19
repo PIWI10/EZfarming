@@ -12,6 +12,8 @@ public enum Raison {
 	DECONNEXION("moisson.stop.deconnexion", false),
 	GRAINES("moisson.stop.graines", true),
 	FINI("moisson.stop.fini", true),
+	/** Ligne droite : arrivé au bout de la rangée. */
+	LIGNE("moisson.stop.ligne", true),
 	/** Un rangement a raté et la shulker n'a pas pu être reprise : on s'arrête là, sans l'abandonner. */
 	SHULKER("moisson.stop.shulker", true);
 

@@ -102,5 +102,12 @@
 	"moisson.config.tailleChampMax": "Taille maximale du champ",
 	"moisson.config.tailleChampMax.aide": "Distance maximale (en blocs) du point d'activation jusqu'au bord du champ.",
 	"moisson.config.houe": "Récolter à la houe",
-	"moisson.config.houe.aide": "Blé, carottes, pommes de terre, betteraves, verrues : la houe de la barre rapide qui a le plus de Fortune ; les graines passent en main secondaire."
+	"moisson.config.houe.aide": "Blé, carottes, pommes de terre, betteraves, verrues : la houe de la barre rapide qui a le plus de Fortune ; les graines passent en main secondaire.",
+	"key.moisson.ligne": "Ligne droite devant soi (activer / couper)",
+	"moisson.stop.ligne": "Moisson : bout de la ligne (%s récoltes, %s replantées)",
+	"moisson.ligne.rien": "Moisson : pas de champ devant toi",
+	"moisson.config.ligneRetour": "Ligne droite : revenir par la ligne d'à côté",
+	"moisson.config.ligneRetour.aide": "Au bout de la ligne (F7), il se décale d'un couloir et revient, et ainsi de suite jusqu'au bord du champ. Sinon : un seul aller.",
+	"moisson.config.balayage": "Balayer la rangée",
+	"moisson.config.balayage.aide": "Dans un couloir, le regard balaie la rangée et il clique sur ce qui passe sous le viseur (comme un clic tenu), au lieu de viser chaque plante. Bien plus rapide."
 }

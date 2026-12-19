@@ -20,6 +20,16 @@ public final class MoissonConfig {
 	 * parallèles au grand côté, comme un joueur. Sinon : la plante mûre la plus proche, dans le carré du rayon.
 	 */
 	public boolean allersRetours = true;
+	/**
+	 * Ligne droite (F7) : au bout, revenir par la ligne d'à côté, et ainsi de suite jusqu'au bord du champ
+	 * (aller, retour, aller…). Sinon : un seul aller.
+	 */
+	public boolean ligneRetour = true;
+	/**
+	 * Dans un couloir, balayer la rangée du regard et cliquer sur ce qui passe sous le viseur (comme un
+	 * joueur, clic tenu), au lieu de viser chaque plante une à une. Bien plus rapide.
+	 */
+	public boolean balayage = true;
 	/** Écart entre deux couloirs (en blocs) : chacun couvre les rangées à portée de part et d'autre. */
 	public int ecartCouloirs = 5;
 	/** Le champ détecté ne va pas au-delà de cette distance du point d'activation (en blocs). */

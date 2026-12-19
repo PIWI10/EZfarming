@@ -24,6 +24,10 @@ final class EcranReglages {
 		ConfigCategory parcours = builder.getOrCreateCategory(Component.translatable("moisson.config.parcours"));
 		parcours.addEntry(e.startBooleanToggle(t("allersRetours"), c.allersRetours).setDefaultValue(d.allersRetours)
 				.setTooltip(t("allersRetours.aide")).setSaveConsumer(v -> c.allersRetours = v).build());
+		parcours.addEntry(e.startBooleanToggle(t("balayage"), c.balayage).setDefaultValue(d.balayage)
+				.setTooltip(t("balayage.aide")).setSaveConsumer(v -> c.balayage = v).build());
+		parcours.addEntry(e.startBooleanToggle(t("ligneRetour"), c.ligneRetour).setDefaultValue(d.ligneRetour)
+				.setTooltip(t("ligneRetour.aide")).setSaveConsumer(v -> c.ligneRetour = v).build());
 		parcours.addEntry(e.startIntSlider(t("ecartCouloirs"), c.ecartCouloirs, 3, 7).setDefaultValue(d.ecartCouloirs)
 				.setTooltip(t("ecartCouloirs.aide")).setSaveConsumer(v -> c.ecartCouloirs = v).build());
 		parcours.addEntry(e.startIntSlider(t("tailleChampMax"), c.tailleChampMax, 8, 128).setDefaultValue(d.tailleChampMax)

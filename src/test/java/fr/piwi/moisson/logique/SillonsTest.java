@@ -69,10 +69,10 @@ class SillonsTest {
 		java.util.function.BiFunction<Integer, Integer, Boolean> dedans = (x, z) ->
 				Planificateur.dansFenetre(Tache.bloc(Tache.Genre.RECOLTER, x, 0, z), 10.5, 0.5, 1, 0, 0.5, 0.5, 3.1);
 		assertTrue(dedans.apply(12, 0), "juste devant");
-		assertTrue(dedans.apply(13, 3), "devant, au bord du couloir");
+		assertTrue(dedans.apply(11, 3), "devant, au bord du couloir");
 		assertTrue(dedans.apply(10, -2), "à côté");
 		assertTrue(!dedans.apply(8, 0), "derrière");
-		assertTrue(!dedans.apply(16, 0), "trop loin devant");
+		assertTrue(!dedans.apply(14, 0), "trop loin devant");
 		assertTrue(!dedans.apply(12, 5), "dans le couloir voisin");
 	}
 

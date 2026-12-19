@@ -100,15 +100,21 @@ public final class Planificateur {
 	}
 
 	/**
-	 * En allers-retours, la fenêtre de travail : un peu derrière et quelques blocs devant le joueur, dans la
+	 * En allers-retours, la fenêtre de travail : 1 bloc derrière et 2 devant le joueur, dans la
 	 * largeur du couloir. (ux, uz) est le sens de marche (unitaire), (cx, cz) un point de l'axe du couloir.
 	 */
 	public static boolean dansFenetre(Tache t, double px, double pz, double ux, double uz, double cx, double cz, double demiLargeur) {
+		return dansFenetre(t, px, pz, ux, uz, cx, cz, demiLargeur, -1.0, 2.0);
+	}
+
+	/** Pareil, entre {@code devantMin} et {@code devantMax} blocs devant le joueur (négatif = derrière). */
+	public static boolean dansFenetre(Tache t, double px, double pz, double ux, double uz, double cx, double cz, double demiLargeur,
+			double devantMin, double devantMax) {
 		double tx = t.bx() + 0.5;
 		double tz = t.bz() + 0.5;
 		double devant = (tx - px) * ux + (tz - pz) * uz;
 		double cote = Math.abs((tx - cx) * -uz + (tz - cz) * ux);
-		return devant >= -1.0 && devant <= 3.5 && cote <= demiLargeur;
+		return devant >= devantMin && devant <= devantMax && cote <= demiLargeur;
 	}
 
 	/** Du bon côté pour cette tâche (cacao : pas à travers le tronc) ; à côté, de biais, ça va. */

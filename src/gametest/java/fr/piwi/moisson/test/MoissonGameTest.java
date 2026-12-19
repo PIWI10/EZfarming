@@ -99,6 +99,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("grande", this::grandeFerme);
 			scenario("ligne", this::ligne);
 			scenario("allers", this::allersRetours);
+			scenario("droite", this::ligneDroite);
+			scenario("droiteretour", this::ligneAllerRetour);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -228,8 +230,10 @@ public class MoissonGameTest implements FabricClientGameTest {
 				fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox)) || !session().isActive();
 			}
 		}
-		check(fini, "grande ferme pas finie : pas resemé "
-				+ ble.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT || age(pos) != 0).count());
+		check(fini, "grande ferme pas finie : " + ble.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT || age(pos) != 0)
+				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " / " + bloc(pos.below()) + ", client "
+						+ ctx.computeOnClient(mc -> mc.level.getBlockState(pos) + " / " + mc.level.getBlockState(pos.below())))
+				.toList());
 		MoissonClient.LOGGER.info("[test] caméra : saut maximal {}° par tick, {} tangages différents, {} visées ratées",
 				sautMax, tangages.size(), session().viseesRatees());
 		check(sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + sautMax + "°");
@@ -353,7 +357,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 		MoissonClient.LOGGER.info("[test] allers-retours : {} récoltes, {} replantées, x de {} à {}, {} demi-tours",
 				session().recoltes(), session().replantees(), xMin, xMax, demiTours);
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
-		check(fini, "pas fini : pas resemé " + ble.stream().filter(pos -> age(pos) != 0).count());
+		check(fini, "pas fini : " + ble.stream().filter(pos -> age(pos) != 0)
+				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " client " + ctx.computeOnClient(mc -> mc.level.getBlockState(pos)))
+				.toList());
 		check(terreIntacte(ox - 12, ox + 12, -3, 3, 25 * 6), "terre labourée écrasée");
 		check(xMin <= ox - 9 && xMax >= ox + 9, "n'a pas parcouru le champ d'un bout à l'autre : x de " + xMin + " à " + xMax);
 		check(demiTours >= 1, "pas d'aller-retour (" + demiTours + " demi-tours)");
@@ -362,6 +368,77 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(grainesEnMainGauche, "les graines ne sont pas passées en main secondaire");
 		desactiver();
 		MoissonClient.LOGGER.info("[test] OK allers-retours");
+	}
+
+	/**
+	 * Ligne droite (F7) : joueur au bout d'une bande de blé de 5 × 30, regardant le long ; une autre rangée
+	 * mûre à côté (hors de la bande) doit rester intacte. Il va jusqu'au bout et s'arrête là.
+	 */
+	private void ligneDroite() {
+		int ox = 980;
+		terrain(ox, 18);
+		cmd(String.format("fill %d %d -2 %d %d 7 farmland[moisture=7]", ox - 14, SOL, ox + 15, SOL));
+		cmd(String.format("fill %d %d -2 %d %d 2 wheat[age=7]", ox - 14, PIEDS, ox + 15, PIEDS));
+		cmd(String.format("fill %d %d 6 %d %d 7 wheat[age=7]", ox - 14, PIEDS, ox + 15, PIEDS));
+		List<BlockPos> bande = new ArrayList<>();
+		List<BlockPos> voisine = new ArrayList<>();
+		for (int x = ox - 14; x <= ox + 15; x++) {
+			for (int z = -2; z <= 2; z++) {
+				bande.add(new BlockPos(x, PIEDS, z));
+			}
+			voisine.add(new BlockPos(x, PIEDS, 6));
+			voisine.add(new BlockPos(x, PIEDS, 7));
+		}
+		preparer(ox - 16, 0, "iron_hoe");
+		// Regarder vers +X (le long de la bande).
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
+		ctx.waitTicks(10);
+		MoissonClient.config().ligneRetour = false;
+		try {
+			ctx.getInput().pressKey(MoissonClient.ligneKey());
+			ctx.waitTicks(5);
+			check(session().isActive() && session().ligneDroite(), "la ligne droite ne s'est pas lancée (" + session().derniereRaison() + ")");
+			attendre(() -> !session().isActive(), 12000, "bout de la ligne",
+					() -> "pas resemé " + bande.stream().filter(pos -> age(pos) != 0).count());
+		} finally {
+			MoissonClient.config().ligneRetour = true;
+		}
+		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
+		check(toutesJeunes(bande, Blocks.WHEAT), "bande pas resemée : " + bande.stream().filter(pos -> age(pos) != 0).count());
+		check(voisine.stream().allMatch(pos -> age(pos) == 7), "la rangée d'à côté a été touchée");
+		double x = ctx.computeOnClient(mc -> mc.player.getX());
+		check(x >= ox + 10, "pas allé au bout : x = " + x);
+		check(session().recoltesHoue() >= session().recoltes() - 2, "houe : " + session().recoltesHoue() + " sur " + session().recoltes());
+		MoissonClient.LOGGER.info("[test] OK ligne droite ({} récoltes, {} replantées, arrivé en x = {})", session().recoltes(), session().replantees(), x);
+	}
+
+	/**
+	 * Ligne droite avec retour (/moisson ligne) : champ de 30 × 13, joueur au coin regardant le long. Aller,
+	 * décalage d'un couloir, retour à côté, et ainsi de suite jusqu'au bord : tout est récolté et resemé.
+	 */
+	private void ligneAllerRetour() {
+		int ox = 1040;
+		terrain(ox, 18);
+		cmd(String.format("fill %d %d -2 %d %d 10 farmland[moisture=7]", ox - 14, SOL, ox + 15, SOL));
+		cmd(String.format("fill %d %d -2 %d %d 10 wheat[age=7]", ox - 14, PIEDS, ox + 15, PIEDS));
+		List<BlockPos> champ = new ArrayList<>();
+		for (int x = ox - 14; x <= ox + 15; x++) {
+			for (int z = -2; z <= 10; z++) {
+				champ.add(new BlockPos(x, PIEDS, z));
+			}
+		}
+		preparer(ox - 16, 0, "iron_hoe");
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson ligne"));
+		attendre(() -> session().isActive(), 40, "démarrage de la ligne");
+		attendre(() -> !session().isActive(), 24000, "fin des allers-retours",
+				() -> "lignes " + session().lignesFaites() + ", pas resemé " + champ.stream().filter(pos -> age(pos) != 0).count());
+		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
+		check(session().lignesFaites() >= 3, "seulement " + session().lignesFaites() + " lignes");
+		check(toutesJeunes(champ, Blocks.WHEAT), "champ pas resemé : " + champ.stream().filter(pos -> age(pos) != 0).count());
+		check(terreIntacte(ox - 14, ox + 15, -2, 10, 30 * 13), "terre labourée écrasée");
+		MoissonClient.LOGGER.info("[test] OK ligne aller-retour ({} lignes, {} récoltes)", session().lignesFaites(), session().recoltes());
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */

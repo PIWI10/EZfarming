@@ -23,6 +23,7 @@ public final class MoissonClient implements ClientModInitializer {
 	private static final int VERIF_CONFIG = 40;
 	private static MoissonConfig config = new MoissonConfig();
 	private static KeyMapping toggleKey;
+	private static KeyMapping ligneKey;
 	private static int ticks;
 
 	public static Session session() {
@@ -35,6 +36,10 @@ public final class MoissonClient implements ClientModInitializer {
 
 	public static KeyMapping toggleKey() {
 		return toggleKey;
+	}
+
+	public static KeyMapping ligneKey() {
+		return ligneKey;
 	}
 
 	/** L'écran de réglages s'ouvre au tick suivant : le chat d'où vient la commande se ferme d'abord. */
@@ -58,10 +63,16 @@ public final class MoissonClient implements ClientModInitializer {
 		// morte comme ^ en AZERTY : la méthode de saisie l'avale et Minecraft ne voit jamais l'appui.
 		toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.moisson.toggle", InputConstants.KEY_F8, category));
 
+		// F7 : tout droit devant soi le long de la rangée, jusqu'au bout.
+		ligneKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.moisson.ligne", InputConstants.KEY_F7, category));
+
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			long debut = System.nanoTime();
 			while (toggleKey.consumeClick()) {
 				SESSION.toggle(mc);
+			}
+			while (ligneKey.consumeClick()) {
+				SESSION.toggleLigne(mc);
 			}
 			SESSION.tick(mc);
 			if (reglagesDemandes) {

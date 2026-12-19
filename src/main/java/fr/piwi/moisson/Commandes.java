@@ -28,6 +28,10 @@ final class Commandes {
 					MoissonClient.session().demarrerDepuisCommande();
 					return 1;
 				}))
+				.then(ClientCommands.literal("ligne").executes(ctx -> {
+					MoissonClient.session().demarrerLigneDepuisCommande();
+					return 1;
+				}))
 				.then(ClientCommands.literal("stop").executes(ctx -> {
 					MoissonClient.session().arreterDepuisCommande();
 					return 1;

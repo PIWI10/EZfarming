@@ -1,8 +1,47 @@
-# Moisson : la ferme automatique 100 % côté client
+<!-- vitrine:debut -->
+<p align="center">
+  <img src="docs/vitrine/logo.png" width="200" alt="Logo de Moisson">
+</p>
 
-Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage récolte, resème et ramasse
-tout seul dans la ferme autour de lui. Le serveur n'a besoin d'aucun mod : Moisson envoie exactement les
-paquets d'un joueur qui casse et clique à la main.
+<h1 align="center">Moisson : la ferme automatique 100 % côté client</h1>
+
+<p align="center"><b>Récolte, resème et ramasse en marchant dans le champ, même sur un serveur sans aucun mod.</b></p>
+
+<p align="center">
+  Allers-retours dans le champ ou ligne droite devant soi, à la houe, avec des gestes de joueur.<br>
+  Minecraft 26.3 et 26.1.2, Fabric. Widget de barre : <a href="https://github.com/PIWI10/omarchy-moisson-glass">Moisson Glass</a>.
+</p>
+
+<p align="center">
+  <img src="docs/vitrine/badge-1.png" height="24" alt="Minecraft : 26.1.2 · 26.3">
+  <img src="docs/vitrine/badge-2.png" height="24" alt="Fabric : côté client">
+  <img src="docs/vitrine/badge-3.png" height="24" alt="serveur : aucun mod requis">
+  <img src="docs/vitrine/badge-4.png" height="24" alt="licence : CC0 1.0">
+</p>
+
+<p align="center">
+  <a href="#fonctionnalités">Fonctionnalités</a> ·
+  <a href="#humanisation">Humanisation</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#utilisation">Utilisation</a> ·
+  <a href="#widget-de-barre-omarchy">Widget de barre</a> ·
+  <a href="#réglages">Réglages</a>
+</p>
+
+<p align="center">
+  <a href="#utilisation"><img src="docs/vitrine/bouton-1.png" height="36" alt="Utilisation"></a>
+  <a href="https://github.com/PIWI10/omarchy-moisson-glass"><img src="docs/vitrine/bouton-2.png" height="36" alt="Moisson Glass"></a>
+</p>
+
+<p align="center">
+  <img src="docs/vitrine/hero.png" width="100%" alt="Le test en jeu : un champ de 15 × 15 coupé par une rigole, récolté et resemé, panneau à gauche.">
+</p>
+<p align="center"><sub>Le test en jeu : un champ de 15 × 15 coupé par une rigole, récolté et resemé, panneau à gauche.</sub></p>
+<!-- vitrine:fin -->
+
+Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage parcourt le champ rangée par
+rangée : il récolte à la houe, resème et ramasse, en allers-retours ou tout droit devant lui. Le serveur
+n'a besoin d'aucun mod : Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main.
 
 ![Le panneau Moisson pendant la récolte du blé](docs/captures/hud-26.3.png)
 
@@ -64,7 +103,7 @@ paquets d'un joueur qui casse et clique à la main.
   la récolte (en gardant 64 graines de chaque sorte pour resemer), la casse, la reprend, et continue.
 - **Écran de réglages** (Cloth Config) : `/moisson reglages`, ou le bouton de Mod Menu (que Lunar cache).
 - **Journal des sessions** (`moisson/sessions.jsonl`) et **état pour le widget de barre**
-  [Moisson Glass](https://github.com/PIWI10/piwi.moisson-glass) (`$XDG_RUNTIME_DIR/moisson/etat.json`).
+  [Moisson Glass](https://github.com/PIWI10/omarchy-moisson-glass) (`$XDG_RUNTIME_DIR/moisson/etat.json`).
 - **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, cadence par heure, semis, shulkers,
   buissons cueillis, butin.
 - Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
@@ -100,12 +139,23 @@ reste repérable.
 
 ## Utilisation
 
-1. Place-toi **dans** ta ferme, à peu près au milieu.
-2. Appuie sur **F8** (réglable dans Options → Controls → Key Binds → Moisson), ou tape `/moisson go`.
-   Pas de touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit jamais.
-3. Le mod travaille dans un carré de 25 × 25 blocs centré sur toi (rayon 12), de 3 blocs au-dessus à
-   3 blocs en dessous de tes pieds.
-4. Appuie de nouveau sur **F8** (ou `/moisson stop`) pour arrêter.
+Deux façons de lancer, avec une houe dans la barre rapide et la main secondaire libre (les graines y
+vont toutes seules) :
+
+| Touche | Commande | Ce qu'il fait |
+|---|---|---|
+| **F8** | `/moisson go` | **le champ entier** : détecté jusqu'à ses bords depuis l'endroit où tu es, parcouru en allers-retours (couloirs parallèles au grand côté, en commençant par le coin le plus proche) |
+| **F7** | `/moisson ligne` | **tout droit devant toi** : dans la direction où tu regardes, jusqu'au bout de la rangée ; puis il se décale d'un couloir et revient à côté, et ainsi de suite jusqu'au bord du champ (réglage « ligne de retour » : un seul aller sinon) |
+
+La même touche, ou `/moisson stop`, arrête. Les touches se changent dans Options → Controls → Key Binds →
+Moisson (jamais une touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit
+pas).
+
+Dans un couloir, il **balaie la rangée du regard** (de gauche à droite, de près à loin) et clique sur ce
+qui passe sous le viseur : plante mûre cassée à la houe, case vide resemée de la main gauche, par
+rafales de 4 à 7 clics par seconde comme un clic tenu. Il avance dans l'axe du couloir (en pas de côté
+quand il regarde ailleurs) dès qu'il n'y a plus rien juste devant. Ce qui lui échappe derrière lui est
+repris par une visée précise, et ce qui tombe est ramassé en passant.
 
 Commandes (côté client, le serveur ne les voit pas) :
 
@@ -123,7 +173,7 @@ perd le focus.
 
 ## Widget de barre (Omarchy)
 
-[Moisson Glass](https://github.com/PIWI10/piwi.moisson-glass) affiche la ferme dans la barre, sans
+[Moisson Glass](https://github.com/PIWI10/omarchy-moisson-glass) affiche la ferme dans la barre, sans
 ouvrir le jeu, à partir de l'état que le mod écrit chaque seconde
 (`$XDG_RUNTIME_DIR/moisson/etat.json`) :
 - **la pastille** : un épi, le nombre de récoltes et la cadence ; verte au champ, ambre à l'arrêt, grise
@@ -291,6 +341,21 @@ src/gametest/         le test en jeu (client + serveur dédié)
 - **Coût** : mesuré par `/moisson perf` et vérifié par le test en jeu (moins de 1 ms par tick en
   moyenne, recherche de chemin comprise).
 
+<!-- vitrine:avis:debut -->
+## Avertissement
+
+Beaucoup de serveurs interdisent toute automatisation (Politicraft, par exemple) : lis le règlement avant de t'en servir ailleurs qu'en solo ou sur ton serveur.
+<!-- vitrine:avis:fin -->
+
 ## Licence
 
 CC0 1.0 (domaine public).
+
+<!-- vitrine:famille:debut -->
+---
+
+<p align="center"><sub>
+  <b>Mods Minecraft</b>, dans la même famille :<br>
+  <a href="https://github.com/PIWI10/hamecon">Hameçon</a>
+</sub></p>
+<!-- vitrine:famille:fin -->
