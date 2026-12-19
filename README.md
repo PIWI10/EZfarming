@@ -91,17 +91,18 @@ reste repérable.
 ## Utilisation
 
 1. Place-toi **dans** ta ferme, à peu près au milieu.
-2. Appuie sur **^** (à droite du P sur un clavier AZERTY, `[` en QWERTY ; réglable dans Options →
-   Commandes → Moisson).
+2. Appuie sur **F8** (réglable dans Options → Controls → Key Binds → Moisson), ou tape `/moisson go`.
+   Pas de touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit jamais.
 3. Le mod travaille dans un carré de 25 × 25 blocs centré sur toi (rayon 12), de 3 blocs au-dessus à
    3 blocs en dessous de tes pieds.
-4. Appuie de nouveau sur **^** pour arrêter.
+4. Appuie de nouveau sur **F8** (ou `/moisson stop`) pour arrêter.
 
 Commandes (côté client, le serveur ne les voit pas) :
 
 | Commande | Effet |
 |---|---|
 | `/moisson` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
+| `/moisson go`, `/moisson stop` | lancer ou couper la ferme (quelle que soit la touche) |
 | `/moisson reglages` | écran de réglages (Cloth Config) |
 | `/moisson rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
 | `/moisson hud [on\|off]` | afficher ou masquer le panneau |

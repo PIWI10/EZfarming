@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /**
  * Commandes côté client (le serveur ne les voit pas) :
- * /moisson : bilan ; /moisson reglages : écran de réglages (Lunar ne montre pas le bouton de Mod Menu) ;
+ * /moisson : bilan ; /moisson go | stop : lancer ou couper la ferme ; /moisson reglages : écran de réglages (Lunar ne montre pas le bouton de Mod Menu) ;
  * /moisson rayon N : taille de la zone ; /moisson perf : coût du mod ;
  * /moisson hud [on|off] : affiche ou masque le panneau. config/moisson.json est relu tout seul.
  */
@@ -23,6 +23,15 @@ final class Commandes {
 		dispatcher.register(ClientCommands.literal("moisson")
 				.executes(Commandes::bilan)
 				.then(ClientCommands.literal("perf").executes(Commandes::perf))
+				// Lancer ou couper depuis le chat, quelle que soit la touche.
+				.then(ClientCommands.literal("go").executes(ctx -> {
+					MoissonClient.session().demarrerDepuisCommande();
+					return 1;
+				}))
+				.then(ClientCommands.literal("stop").executes(ctx -> {
+					MoissonClient.session().arreterDepuisCommande();
+					return 1;
+				}))
 				.then(ClientCommands.literal("reglages").executes(ctx -> {
 					if (!MoissonClient.demanderReglages()) {
 						ctx.getSource().sendFeedback(Component.translatable("moisson.config.sans_cloth"));

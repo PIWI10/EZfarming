@@ -259,6 +259,25 @@ public final class Session {
 
 	// ------------------------------------------------------------------ marche / arrêt
 
+	/**
+	 * /moisson go : la commande s'exécute pendant que le chat est ouvert ; on démarre au tick suivant, une
+	 * fois le chat fermé (sinon la ferme se mettrait aussitôt en pause).
+	 */
+	private boolean demarrageDemande;
+
+	public void demarrerDepuisCommande() {
+		if (!active) {
+			demarrageDemande = true;
+		}
+	}
+
+	public void arreterDepuisCommande() {
+		demarrageDemande = false;
+		if (active) {
+			arreter(Minecraft.getInstance(), Raison.MANUEL);
+		}
+	}
+
 	void toggle(Minecraft mc) {
 		if (active) {
 			arreter(mc, Raison.MANUEL);
@@ -452,6 +471,12 @@ public final class Session {
 	// ------------------------------------------------------------------ tick
 
 	void tick(Minecraft mc) {
+		if (demarrageDemande && !Compat.screenOpen(mc)) {
+			demarrageDemande = false;
+			if (!active) {
+				demarrer(mc);
+			}
+		}
 		if (!active) {
 			return;
 		}

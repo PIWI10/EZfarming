@@ -54,9 +54,9 @@ public final class MoissonClient implements ClientModInitializer {
 		config = MoissonConfig.load();
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("moisson", "main"));
-		// ^ (à droite du P en AZERTY, [ en QWERTY) : chez lui lettres et chiffres sont tous pris (9 = case 9
-		// de la barre, 0 = Hameçon), ) et = servent à sa macro de clic.
-		toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.moisson.toggle", InputConstants.KEY_LBRACKET, category));
+		// F8 : libre chez lui (lettres et chiffres pris, ) et = servent à sa macro de clic). Jamais une touche
+		// morte comme ^ en AZERTY : la méthode de saisie l'avale et Minecraft ne voit jamais l'appui.
+		toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.moisson.toggle", InputConstants.KEY_F8, category));
 
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			long debut = System.nanoTime();

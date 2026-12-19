@@ -116,6 +116,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("shulkercoupee", this::shulkerInterrompue);
 			scenario("reglages", this::ecranDeReglages);
 			scenario("arrets", this::arrets);
+			scenario("commande", this::commandes);
 			if (SCENARIOS.isEmpty()) {
 				cout();
 			}
@@ -846,6 +847,17 @@ public class MoissonGameTest implements FabricClientGameTest {
 		attendre(() -> !session().isActive(), 2400, "arrêt inventaire plein");
 		check(session().derniereRaison() == Raison.INVENTAIRE, "arrêt " + session().derniereRaison() + " au lieu de INVENTAIRE");
 		MoissonClient.LOGGER.info("[test] OK arrêt inventaire plein");
+	}
+
+	/** /moisson go et /moisson stop : lancer et couper sans la touche (une touche morte ne marche pas). */
+	private void commandes() {
+		preparer(480, 0, null);
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson go"));
+		attendre(() -> session().isActive(), 40, "démarrage par /moisson go");
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson stop"));
+		attendre(() -> !session().isActive(), 40, "arrêt par /moisson stop");
+		check(session().derniereRaison() == Raison.MANUEL, "arrêt " + session().derniereRaison());
+		MoissonClient.LOGGER.info("[test] OK commandes /moisson go et stop");
 	}
 
 	/** Dégâts, monstre, téléportation : la ferme se coupe toute seule. */
