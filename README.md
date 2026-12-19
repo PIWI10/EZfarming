@@ -97,7 +97,7 @@ n'a besoin d'aucun mod : Moisson envoie exactement les paquets d'un joueur qui c
   - en option, « tout est récolté ».
   Si l'arrêt tombe pendant un rangement, le message (chat, notification, widget) donne la position de
   la shulker restée posée.
-- **Gestes humains** (voir [Humanisation](#humanisation)) : caméra qui ralentit en arrivant sur un
+- **Gestes humains** (voir [Humanisation](#humanisation)) : caméra qui accélère puis freine jusqu'à un
   point au hasard de la plante, clic là où le viseur touche vraiment, rythme en cloche, rangées suivies
   dans l'ordre, chemin en ligne droite, regard qui varie, caméra vivante quand il attend.
 - **Rangement en shulker** : inventaire plein et quelque chose par terre qui ne rentre plus → il pose
@@ -119,7 +119,7 @@ Ce qu'un administrateur ou un anti-triche peut observer, rendu plus humain :
 | Avant | Maintenant |
 |---|---|
 | clic construit à la main, sur le centre exact du bloc, dans le même tick que la rotation | la caméra va sur un **point au hasard** de la plante (loin des bords), puis le clic part **un tick plus tard** (le serveur a reçu l'orientation), **là où le rayon des yeux touche vraiment** ; si le rayon touche autre chose (une plante devant, le tronc), il essaie un autre point, puis il change de place, **jamais de clic à l'aveugle** |
-| caméra à vitesse fixe | geste qui **ralentit en arrivant**, un peu différent à chaque fois ; jamais plus de 25° par tick (mesuré dans le test en jeu) |
+| caméra à vitesse fixe | geste qui **accélère puis freine** (la vitesse ne change que de 2 à 5° d'un tick à l'autre, sans dépasser la cible), un peu différent à chaque fois ; une seule « main » pour toutes les visées, donc pas d'à-coup en passant de l'une à l'autre ; jamais plus de 25° par tick (mesuré dans le test en jeu) |
 | délais tirés uniformément | délais **en cloche** entre deux gestes, petites hésitations de temps en temps, **jamais de pause** |
 | la plante la plus proche, même derrière lui | il **suit la rangée** : ce qui est devant passe avant ce qui est derrière |
 | marche de case en case, regard fixé à 30° vers le bas | **chemin lissé en ligne droite** (le corps entier passe), arrêt à une distance qui varie, **regard qui change** de temps en temps |
@@ -153,7 +153,8 @@ La même touche, ou `/moisson stop`, arrête. Les touches se changent dans Optio
 Moisson (jamais une touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit
 pas).
 
-Dans un couloir, il **balaie la rangée du regard** (de gauche à droite, de près à loin) et clique sur ce
+Dans un couloir, il **parcourt la rangée du regard** : la tête va de la plante à faire à la suivante, celle
+que le viseur atteint le plus vite (plutôt près de lui), sans balayer le vide, et il clique sur ce
 qui passe sous le viseur : plante mûre cassée à la houe, case vide resemée de la main gauche, par
 rafales de 4 à 7 clics par seconde comme un clic tenu. Il avance dans l'axe du couloir (en pas de côté
 quand il regarde ailleurs) dès qu'il n'y a plus rien juste devant. Ce qui lui échappe derrière lui est
@@ -230,12 +231,12 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
 
 ## Tests
 
-- **52 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
+- **53 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
   - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
     terre labourée, plusieurs buts, 400 champs tirés au hasard ;
   - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
     10 000 cas), la caméra, les arrêts de sécurité ;
-  - l'humanisation : visée qui ralentit et ne dépasse jamais la vitesse, gestes différents, points de
+  - l'humanisation : visée sans à-coup ni dépassement qui démarre en douceur, gestes différents, points de
     visée jamais répétés, rythme en cloche sans pause, caméra vivante bornée, rangée suivie, cacao du bon
     côté, chemin lissé qui ne coupe pas l'eau ;
   - les couloirs des allers-retours : serpentin d'un bord à l'autre, départ du côté le plus proche,
@@ -321,7 +322,7 @@ src/main/java/fr/piwi/moisson/
     Planificateur     tâche à portée de bras (resemer > récolter > cueillir > poudre d'os), cases d'où on l'atteint
     Tache             une chose à faire : bloc à casser/semer/cliquer, ou objet à ramasser
     Regard            angles de caméra
-    Visee             visée qui ralentit en arrivant, points au hasard sur la cible
+    Visee             visée à accélération bornée (une main partagée), points au hasard sur la cible
     Souris            pas d'un « point » de souris à la sensibilité du joueur
     Rythme            délais en cloche, petites hésitations, jamais de pause
     RegardVivant      caméra vivante pendant l'attente

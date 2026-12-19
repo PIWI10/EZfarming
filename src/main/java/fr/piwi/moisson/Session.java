@@ -91,7 +91,10 @@ public final class Session {
 	private final Random random = new Random();
 	private final Garde.Etat garde = new Garde.Etat();
 	/** La main sur la souris : visée qui ralentit en arrivant, un peu différente à chaque geste. */
-	private final Visee geste = new Visee(random);
+	/** La main sur la souris, commune à toutes les visées (voir Visee.Main). */
+	private final Visee.Main main = new Visee.Main();
+	private long dernierTour = -1;
+	private final Visee geste = new Visee(random, main);
 	private final Rythme rythme = new Rythme(random);
 	private final Rangement rangement = new Rangement(this);
 	/** Un rangement a raté : pas d'autre essai pendant cette session (on ne pose pas dix shulkers). */
@@ -104,7 +107,7 @@ public final class Session {
 	/** La caméra quand on attend la repousse. */
 	private final RegardVivant vivant = new RegardVivant(random);
 	/** La tête pendant la marche : tourne vers la prochaine étape sans à-coup. */
-	private final Visee tete = new Visee(random);
+	private final Visee tete = new Visee(random, main);
 	/** Distance à laquelle on considère l'étape atteinte, tirée à chaque étape. */
 	private double seuilEtape = 0.3;
 	private boolean vivantAncre;
@@ -483,7 +486,11 @@ public final class Session {
 
 	// ------------------------------------------------------------------ balayage d'une rangée
 
-	private double phaseBalayage;
+	/** Vitesse maximale de la tête en rangée (degrés par tick) : la visée y freine bien avant. */
+	private static final float VITESSE_BALAYAGE = 16f;
+	/** La plante (ou la case à resemer) que le regard suit dans la bande, et le point visé dessus. */
+	private Tache cibleBalayage;
+	private Vec3 pointBalayage;
 	private long dernierGesteBalayage;
 	private long tenirRegardJusqua;
 	private long prochainCoup;
@@ -519,6 +526,8 @@ public final class Session {
 		}
 		if (couloirBalaye != iPassage) {
 			couloirBalaye = iPassage;
+			cibleBalayage = null;
+			pointBalayage = null;
 			balayageHS = false;
 			dernierGesteBalayage = tick;
 			meilleureAvance = -Double.MAX_VALUE;
@@ -538,15 +547,24 @@ public final class Session {
 				return false;
 			}
 		}
-		// Le regard : va-et-vient en travers de la bande, plus ou moins loin devant (une courbe de Lissajous).
-		float base = Regard.lacet(ux, uz);
-		// Juste après une plante cassée, le regard reste sur place : le clic suivant tombe sur la terre (on resème).
+		// Le regard : sur la prochaine plante à faire dans la bande, celle que la tête atteint le plus vite
+		// (près du viseur, plutôt près de soi) ; il va de l'une à l'autre sans balayer le vide. Juste après
+		// une plante cassée, il reste sur place : le clic suivant tombe sur la terre (on resème).
 		if (tick >= tenirRegardJusqua) {
-			phaseBalayage += 0.26 + random.nextDouble() * 0.08;
+			choisirCibleBalayage(p, a, largeur);
 		}
-		float cibleLacet = base + (float) (65 * Math.sin(phaseBalayage));
-		float cibleTangage = (float) (52 + 16 * Math.sin(phaseBalayage * 0.53 + 1.3));
-		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, 22f);
+		float cibleLacet;
+		float cibleTangage;
+		if (pointBalayage != null) {
+			float[] ang = angles(p, pointBalayage);
+			cibleLacet = ang[0];
+			cibleTangage = ang[1];
+		} else {
+			// Rien à faire à portée : devant soi, vers le bas, là où arrivera la suite.
+			cibleLacet = Regard.lacet(ux, uz);
+			cibleTangage = 48f;
+		}
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, VITESSE_BALAYAGE);
 		tourner(p, r[0], r[1]);
 		vivantAncre = false;
 		etat = "récolte";
@@ -611,6 +629,56 @@ public final class Session {
 		mc.options.keyRight.setDown(cote > 0.38);
 		mc.options.keyLeft.setDown(cote < -0.38);
 		return true;
+	}
+
+	/**
+	 * La cible du regard en rangée : on garde celle en cours tant qu'elle reste à faire et dans la bande ;
+	 * sinon la plus rapide à atteindre pour la tête (écart d'angle avec le viseur, plus un peu pour ce qui
+	 * est loin devant), parmi celles que les yeux voient vraiment d'ici.
+	 */
+	private void choisirCibleBalayage(LocalPlayer p, double[] a, double largeur) {
+		if (cibleBalayage != null && pointBalayage != null) {
+			Tache t = cibleBalayage;
+			boolean encore = taches.stream().anyMatch(x -> x.genre() == t.genre() && x.cle() == t.cle())
+					&& Planificateur.dansFenetre(t, p.getX(), p.getZ(), a[0], a[1], a[2], a[3], largeur, -1.0, 2.6);
+			if (encore) {
+				return;
+			}
+		}
+		cibleBalayage = null;
+		pointBalayage = null;
+		List<Tache> candidates = new ArrayList<>();
+		for (Tache t : taches) {
+			if ((t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER) && !ignoree(t)
+					&& Planificateur.dansFenetre(t, p.getX(), p.getZ(), a[0], a[1], a[2], a[3], largeur, -1.0, 2.6) && faisable(p, t)) {
+				candidates.add(t);
+			}
+		}
+		if (candidates.isEmpty()) {
+			return;
+		}
+		Vec3 yeux = p.getEyePosition();
+		float lacet = p.getYRot();
+		float tangage = p.getXRot();
+		java.util.function.ToDoubleFunction<Tache> cout = t -> {
+			double dx = t.x() + 0.5 - yeux.x;
+			double dy = t.y() + 0.3 - yeux.y;
+			double dz = t.z() + 0.5 - yeux.z;
+			double ecart = Math.hypot(Regard.ecart(lacet, Regard.lacet(dx, dz)), Regard.tangage(dx, dy, dz) - tangage);
+			double devant = (t.x() + 0.5 - p.getX()) * a[0] + (t.z() + 0.5 - p.getZ()) * a[1];
+			return ecart + 8.0 * Math.max(0.0, devant);
+		};
+		candidates.sort(java.util.Comparator.comparingDouble(cout));
+		for (int i = 0; i < Math.min(4, candidates.size()); i++) {
+			Vec3 point = pointVisible(p, candidates.get(i));
+			if (point != null) {
+				cibleBalayage = candidates.get(i);
+				pointBalayage = point;
+				// D'une plante à la voisine : la main continue sur sa lancée.
+				tete.nouveauGeste(true);
+				return;
+			}
+		}
 	}
 
 	/** Ce que le viseur touche, dans la bande du couloir : une plante mûre (cassée) ou une case à resemer (semée). */
@@ -765,6 +833,10 @@ public final class Session {
 	}
 
 	private void tickInterne(Minecraft mc) {
+		if (dernierTour < tick) {
+			// La caméra n'a pas bougé au dernier tick : la main est au repos.
+			main.repos();
+		}
 		if (demarrageDemande && !Compat.screenOpen(mc)) {
 			demarrageDemande = false;
 			if (!active) {
@@ -882,6 +954,11 @@ public final class Session {
 			}
 			return;
 		}
+		// Seul le balayage marche en pas de côté ou à reculons : hors de lui, ces touches sont relâchées
+		// (restées enfoncées pendant une visée précise, elles faisaient dériver le joueur jusque dans l'eau).
+		mc.options.keyDown.setDown(false);
+		mc.options.keyLeft.setDown(false);
+		mc.options.keyRight.setDown(false);
 
 		// 1. Une tâche à portée de bras.
 		if (pause == 0) {
@@ -1199,8 +1276,13 @@ public final class Session {
 		double pas = fr.piwi.moisson.logique.Souris.pas(Minecraft.getInstance().options.sensitivity().get());
 		float dl = fr.piwi.moisson.logique.Souris.arrondir(Regard.ecart(p.getYRot(), lacet), pas);
 		float dt = fr.piwi.moisson.logique.Souris.arrondir(Math.clamp(tangage, -90f, 90f) - p.getXRot(), pas);
+		float avant = p.getXRot();
 		p.setYRot(p.getYRot() + dl);
 		p.setXRot(Math.clamp(p.getXRot() + dt, -90f, 90f));
+		// La vitesse réelle de la caméra (après l'arrondi de la souris), d'où partira le prochain pas.
+		main.vLacet = dl;
+		main.vTangage = p.getXRot() - avant;
+		dernierTour = tick;
 	}
 
 	/** Lacet et tangage pour regarder ce point depuis les yeux. */
@@ -1735,7 +1817,8 @@ public final class Session {
 
 	private void nouvelleEtape() {
 		seuilEtape = 0.22 + random.nextDouble() * 0.18;
-		tete.nouveauGeste();
+		// En marchant, la tête suit le chemin sans s'arrêter à chaque case.
+		tete.nouveauGeste(true);
 	}
 
 	/** Rien à faire : la caméra vit un peu (comme Hameçon), le joueur n'est pas une statue. */

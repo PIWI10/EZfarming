@@ -215,17 +215,12 @@ public class MoissonGameTest implements FabricClientGameTest {
 		ctx.waitTicks(200);
 		ctx.takeScreenshot("moisson-grande-ferme");
 		// Chaque tick, la caméra : jamais un saut (vitesse maximale du réglage), un regard qui varie.
-		float sautMax = 0;
-		float[] avant = ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
-		java.util.Set<Integer> tangages = new java.util.HashSet<>();
+		Camera camera = new Camera();
+		camera.mesurer(ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()}));
 		boolean fini = false;
 		for (int t = 0; t < 15000 && !fini; t++) {
 			ctx.waitTicks(1);
-			float[] a = ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()});
-			float saut = (float) Math.hypot(fr.piwi.moisson.logique.Regard.ecart(avant[0], a[0]), a[1] - avant[1]);
-			sautMax = Math.max(sautMax, saut);
-			tangages.add(Math.round(a[1]));
-			avant = a;
+			camera.mesurer(ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()}));
 			if (t % 20 == 0) {
 				fini = (toutesJeunes(ble, Blocks.WHEAT) && solPropre(ox)) || !session().isActive();
 			}
@@ -234,10 +229,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " / " + bloc(pos.below()) + ", client "
 						+ ctx.computeOnClient(mc -> mc.level.getBlockState(pos) + " / " + mc.level.getBlockState(pos.below())))
 				.toList());
-		MoissonClient.LOGGER.info("[test] caméra : saut maximal {}° par tick, {} tangages différents, {} visées ratées",
-				sautMax, tangages.size(), session().viseesRatees());
-		check(sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + sautMax + "°");
-		check(tangages.size() >= 20, "regard figé : " + tangages.size() + " tangages");
+		MoissonClient.LOGGER.info("[test] caméra (grande) : {}, {} visées ratées", camera, session().viseesRatees());
+		check(camera.sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + camera.sautMax + "°");
+		check(camera.tangages.size() >= 20, "regard figé : " + camera.tangages.size() + " tangages");
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(terreIntacte(ox - 7, ox + 7, -7, 7, 225 - 13), "terre labourée écrasée");
 		check(compterServeur("wheat") >= ble.size(), "blé : " + compterServeur("wheat"));
@@ -335,8 +329,12 @@ public class MoissonGameTest implements FabricClientGameTest {
 		double dernierX = ctx.computeOnClient(mc -> mc.player.getX());
 		int sens = 0;
 		boolean fini = false;
+		Camera camera = new Camera();
 		for (int t = 0; t < 14000 && !fini; t += 20) {
-			ctx.waitTicks(20);
+			for (int i = 0; i < 20; i++) {
+				ctx.waitTicks(1);
+				camera.mesurer(ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()}));
+			}
 			double x = ctx.computeOnClient(mc -> mc.player.getX());
 			xMin = Math.min(xMin, x);
 			xMax = Math.max(xMax, x);
@@ -356,6 +354,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		}
 		MoissonClient.LOGGER.info("[test] allers-retours : {} récoltes, {} replantées, x de {} à {}, {} demi-tours",
 				session().recoltes(), session().replantees(), xMin, xMax, demiTours);
+		MoissonClient.LOGGER.info("[test] caméra (allers) : {}, {} visées ratées", camera, session().viseesRatees());
 		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
 		check(fini, "pas fini : " + ble.stream().filter(pos -> age(pos) != 0)
 				.map(pos -> pos.toShortString() + " serveur " + bloc(pos) + " sur " + bloc(pos.below())
@@ -1253,6 +1252,40 @@ public class MoissonGameTest implements FabricClientGameTest {
 	private static void check(boolean condition, String message) {
 		if (!condition) {
 			throw new AssertionError(message);
+		}
+	}
+
+	/** La caméra mesurée à chaque tick : vitesse (degrés par tick) et à-coups (changement de vitesse d'un tick à l'autre). */
+	private static final class Camera {
+		float[] avant;
+		float[] pas = {0, 0};
+		float sautMax;
+		float accelMax;
+		int aCoups;
+		int ticks;
+		final java.util.Set<Integer> tangages = new java.util.HashSet<>();
+
+		void mesurer(float[] a) {
+			if (avant != null) {
+				float[] p = {fr.piwi.moisson.logique.Regard.ecart(avant[0], a[0]), a[1] - avant[1]};
+				float saut = (float) Math.hypot(p[0], p[1]);
+				float accel = (float) Math.hypot(p[0] - pas[0], p[1] - pas[1]);
+				sautMax = Math.max(sautMax, saut);
+				accelMax = Math.max(accelMax, accel);
+				if (accel > 6f) {
+					aCoups++;
+				}
+				pas = p;
+			}
+			tangages.add(Math.round(a[1]));
+			avant = a;
+			ticks++;
+		}
+
+		@Override
+		public String toString() {
+			return String.format(java.util.Locale.ROOT, "vitesse max %.1f°/tick, à-coup max %.1f°/tick², %d à-coups (> 6), %d tangages, %d ticks (%.0f s)",
+					sautMax, accelMax, aCoups, tangages.size(), ticks, ticks / 20.0);
 		}
 	}
 }

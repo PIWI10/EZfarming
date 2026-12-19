@@ -15,25 +15,49 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Ce qui rend le geste humain : visée progressive, rythme en cloche, caméra vivante, rangées, chemins lissés. */
 class HumainTest {
 	@Test
-	void viseeRalentitEnArrivantEtNeDepassePasLaVitesse() {
-		Visee v = new Visee(new Random(1));
-		v.nouveauGeste();
-		float l = 0;
-		float t = 0;
-		float precedent = Float.MAX_VALUE;
-		int ticks = 0;
-		while (!Visee.arrive(l, t, 120, 40) && ticks < 200) {
-			float[] r = v.pas(l, t, 120, 40, 25);
-			float pas = (float) Math.hypot(Regard.ecart(l, r[0]), r[1] - t);
-			assertTrue(pas <= 25.001f, "pas de " + pas + "°");
-			assertTrue(pas <= precedent + 1e-3f, "accélère en arrivant : " + precedent + " → " + pas);
-			precedent = pas;
-			l = r[0];
-			t = r[1];
-			ticks++;
+	void viseeSansACoupNiDepassement() {
+		for (boolean enchaine : new boolean[] {false, true}) {
+			Visee v = new Visee(new Random(1));
+			v.nouveauGeste(enchaine);
+			float l = 0;
+			float t = 0;
+			float[] vitesse = {0, 0};
+			float reste = (float) Math.hypot(120, 40);
+			float pasMax = 0;
+			int ticks = 0;
+			while (reste > 0.01f && ticks < 200) {
+				float[] r = v.pas(l, t, 120, 40, 22);
+				float[] pas = {Regard.ecart(l, r[0]), r[1] - t};
+				float norme = (float) Math.hypot(pas[0], pas[1]);
+				float acc = (float) Math.hypot(pas[0] - vitesse[0], pas[1] - vitesse[1]);
+				assertTrue(norme <= 22.001f, "pas de " + norme + "°");
+				// La vitesse ne change que progressivement (au plus 4,8° par tick d'un tick à l'autre) : pas d'à-coup.
+				assertTrue(acc <= 4.81f, "à-coup de " + acc + "° au tick " + ticks);
+				l = r[0];
+				t = r[1];
+				float d = (float) Math.hypot(Regard.ecart(l, 120), 40 - t);
+				// Jamais de dépassement : on se rapproche à chaque tick.
+				assertTrue(d < reste, "s'éloigne : " + reste + " → " + d);
+				reste = d;
+				vitesse = pas;
+				pasMax = Math.max(pasMax, norme);
+				ticks++;
+			}
+			assertTrue(Visee.arrive(l, t, 120, 40), "jamais arrivé");
+			assertTrue(reste < 0.01f, "pas pile sur la cible : " + reste + "°");
+			assertTrue(pasMax > 10, "trop lent : " + pasMax + "° par tick au plus");
+			assertTrue(ticks >= 8 && ticks <= 30, ticks + " ticks pour 126°");
 		}
-		assertTrue(Visee.arrive(l, t, 120, 40), "jamais arrivé");
-		assertTrue(ticks >= 6 && ticks <= 40, ticks + " ticks pour 126°");
+	}
+
+	@Test
+	void viseeDemarreEnDouceur() {
+		Visee v = new Visee(new Random(6));
+		v.nouveauGeste();
+		float[] r = v.pas(0, 0, 90, 0, 22);
+		assertTrue(r[0] <= 3.61f, "premier pas de " + r[0] + "°");
+		float[] r2 = v.pas(r[0], 0, 90, 0, 22);
+		assertTrue(r2[0] - r[0] > r[0], "n'accélère pas : " + r[0] + " puis " + (r2[0] - r[0]));
 	}
 
 	@Test
