@@ -13,7 +13,7 @@ final class Notification {
 			return;
 		}
 		try {
-			new ProcessBuilder("notify-send", "--app-name=Moisson", "--icon=minecraft", titre, texte)
+			new ProcessBuilder("notify-send", "--app-name=EZfarming", "--icon=minecraft", titre, texte)
 					.redirectOutput(ProcessBuilder.Redirect.DISCARD)
 					.redirectError(ProcessBuilder.Redirect.DISCARD)
 					.start();

@@ -1,9 +1,9 @@
 {
 	"schemaVersion": 1,
-	"id": "moisson",
+	"id": "ezfarming",
 	"version": "${version}",
-	"name": "Moisson",
-	"description": "Ferme automatique 100 % côté client : une touche, et le mod récolte, resème et ramasse dans la zone autour de toi. Marche sur un serveur vanilla.",
+	"name": "EZfarming",
+	"description": "Ferme automatique 100 % côté client (anciennement Moisson). F7 : une rangée comme à la main (cassée à l'aller, resemée au retour) ; F8 : le champ entier en allers-retours. Houe, gestes de joueur, serveur vanilla.",
 	"authors": ["PIWI"],
 	"license": "CC0-1.0",
 	"environment": "client",

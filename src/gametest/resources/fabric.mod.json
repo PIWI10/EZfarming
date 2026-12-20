@@ -2,12 +2,12 @@
 	"schemaVersion": 1,
 	"id": "moisson-test",
 	"version": "1.0.0",
-	"name": "Moisson (tests)",
+	"name": "EZfarming (tests)",
 	"environment": "client",
 	"entrypoints": {
 		"fabric-client-gametest": ["fr.piwi.moisson.test.MoissonGameTest"]
 	},
 	"depends": {
-		"moisson": "*"
+		"ezfarming": "*"
 	}
 }

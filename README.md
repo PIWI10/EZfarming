@@ -1,15 +1,15 @@
 <!-- vitrine:debut -->
 <p align="center">
-  <img src="docs/vitrine/logo.png" width="200" alt="Logo de Moisson">
+  <img src="docs/vitrine/logo.png" width="200" alt="Logo de EZfarming">
 </p>
 
-<h1 align="center">Moisson : la ferme automatique 100 % côté client</h1>
+<h1 align="center">EZfarming : la ferme automatique 100 % côté client</h1>
 
 <p align="center"><b>Récolte, resème et ramasse en marchant dans le champ, même sur un serveur sans aucun mod.</b></p>
 
 <p align="center">
   F7 : une rangée comme à la main (cassée à l'aller, resemée au retour). F8 : le champ entier en allers-retours.<br>
-  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 26 scénarios.
+  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 28 scénarios.
 </p>
 
 <p align="center">
@@ -39,9 +39,11 @@
 <p align="center"><sub>Le test en jeu : un champ de 15 × 15 coupé par une rigole, récolté et resemé, panneau à gauche.</sub></p>
 <!-- vitrine:fin -->
 
+*Anciennement **Moisson**.*
+
 Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage fait ton champ à ta place :
 il récolte à la houe, resème et ramasse, avec des gestes de joueur. Le serveur n'a besoin d'aucun mod :
-Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main.
+EZfarming envoie exactement les paquets d'un joueur qui casse et clique à la main.
 
 ### Trois façons de récolter
 
@@ -49,7 +51,7 @@ Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main
 |---|---|---|
 | **F7** | **La rangée, comme à la main** *(nouveau)* | Tu te places au bout d'une rangée. Il la casse à l'aller, la resème au retour sur la même rangée, puis passe à la voisine d'un pas de côté, jusqu'au bord du champ. Le geste a été relevé sur un vrai joueur. |
 | **F8** | **Le champ entier, en allers-retours** | Le champ est détecté jusqu'à ses bords, puis parcouru en couloirs de 5 blocs, d'un bout à l'autre. |
-| `/moisson rayon` | **La zone autour de toi** | Sans allers-retours : la plante la plus proche dans un carré, pour une petite ferme. |
+| `/ezfarming rayon` | **La zone autour de toi** | Sans allers-retours : la plante la plus proche dans un carré, pour une petite ferme. |
 
 ### Ce qui le rend différent
 
@@ -57,7 +59,7 @@ Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main
   l'eau, ne saute jamais sur la terre labourée et ramasse ce qui tombe.
 - **Des gestes de joueur.** La caméra accélère puis freine (jamais plus de 25° par tick, aucun à-coup), au
   pas exact d'une vraie souris. Il clique là où le viseur touche vraiment, avec un rythme qui varie.
-- **Mesuré, pas promis.** 26 scénarios joués à chaque version par un vrai client contre un serveur vanilla
+- **Mesuré, pas promis.** 28 scénarios joués à chaque version par un vrai client contre un serveur vanilla
   sans aucun mod, sur 26.1.2 et 26.3 :
 
 | Test en jeu | Résultat |
@@ -67,7 +69,7 @@ Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main
 | Grande ferme 15 × 15, 212 plantes | environ **3 min**, terre labourée intacte |
 | Coût | **0,14 à 0,22 ms** par tick en moyenne |
 
-![Le panneau Moisson pendant la récolte du blé](docs/captures/hud-26.3.png)
+![Le panneau EZfarming pendant la récolte du blé](docs/captures/hud-26.3.png)
 
 ## Fonctionnalités
 
@@ -127,9 +129,9 @@ Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main
 - **Rangement en shulker** : inventaire plein et quelque chose par terre qui ne rentre plus → il pose
   une shulker de son inventaire à côté de lui (jamais sur la terre labourée ni sur une plante), y range
   la récolte (en gardant 64 graines de chaque sorte pour resemer), la casse, la reprend, et continue.
-- **Écran de réglages** (Cloth Config) : `/moisson reglages`, ou le bouton de Mod Menu (que Lunar cache).
+- **Écran de réglages** (Cloth Config) : `/ezfarming reglages`, ou le bouton de Mod Menu (que Lunar cache).
 - **Journal des sessions** (`moisson/sessions.jsonl`) et **état pour le widget de barre**
-  Moisson Glass (`$XDG_RUNTIME_DIR/moisson/etat.json`).
+  EZfarming Glass (`$XDG_RUNTIME_DIR/moisson/etat.json`).
 - **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, cadence par heure, semis, shulkers,
   buissons cueillis, butin.
 - Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
@@ -157,8 +159,8 @@ reste repérable.
 
 ## Installation
 
-1. Télécharger le jar de ta version dans les [Releases](https://github.com/PIWI10/moisson/releases/latest)
-   (`moisson-<version>+mc26.3.jar` ou `+mc26.1.2.jar`), ou le construire (voir [Compiler](#compiler)).
+1. Télécharger le jar de ta version dans les [Releases](https://github.com/PIWI10/EZfarming/releases/latest)
+   (`ezfarming-<version>+mc26.3.jar` ou `+mc26.1.2.jar`), ou le construire (voir [Compiler](#compiler)).
 2. Copier le jar qui correspond à ta version dans le dossier de mods :
    - Lunar Client : `~/.lunarclient/profiles/26/mods/fabric-26.3/` (ou `fabric-26.1.2/`) ;
    - Fabric classique : `~/.minecraft/mods/`.
@@ -171,11 +173,11 @@ vont toutes seules) :
 
 | Touche | Commande | Ce qu'il fait |
 |---|---|---|
-| **F8** | `/moisson go` | **le champ entier** : détecté jusqu'à ses bords depuis l'endroit où tu es, parcouru en allers-retours (couloirs parallèles au grand côté, en commençant par le coin le plus proche) |
-| **F7** | `/moisson ligne` | **la rangée sous tes pieds, comme à la main** : dans la direction où tu regardes, il la casse à l'aller (houe), la resème au retour sur la même rangée en trottant, puis passe à la rangée voisine d'un pas de côté, jusqu'au bord du champ (réglage « une rangée à la fois » ; sinon l'ancien mode : une bande de 5, aller puis retour à côté) |
+| **F8** | `/ezfarming go` | **le champ entier** : détecté jusqu'à ses bords depuis l'endroit où tu es, parcouru en allers-retours (couloirs parallèles au grand côté, en commençant par le coin le plus proche) |
+| **F7** | `/ezfarming ligne` | **la rangée sous tes pieds, comme à la main** : dans la direction où tu regardes, il la casse à l'aller (houe), la resème au retour sur la même rangée en trottant, puis passe à la rangée voisine d'un pas de côté, jusqu'au bord du champ (réglage « une rangée à la fois » ; sinon l'ancien mode : une bande de 5, aller puis retour à côté) |
 
-La même touche, ou `/moisson stop`, arrête. Les touches se changent dans Options → Controls → Key Binds →
-Moisson (jamais une touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit
+La même touche, ou `/ezfarming stop`, arrête. (`/moisson …` marche toujours : c'est l'ancien nom du mod.) Les touches se changent dans Options → Controls → Key Binds →
+EZfarming (jamais une touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit
 pas).
 
 **La rangée comme à la main (F7)** reprend le geste d'un joueur relevé sur un enregistrement Rewind : 94
@@ -198,19 +200,19 @@ Commandes (côté client, le serveur ne les voit pas) :
 
 | Commande | Effet |
 |---|---|
-| `/moisson` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
-| `/moisson go`, `/moisson stop` | lancer ou couper la ferme (quelle que soit la touche) |
-| `/moisson reglages` | écran de réglages (Cloth Config) |
-| `/moisson rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
-| `/moisson hud [on\|off]` | afficher ou masquer le panneau |
-| `/moisson perf` | ce que coûte le mod, en ms par tick et par image |
+| `/ezfarming` | bilan de la session (récoltes, semis, butin, raison de l'arrêt) |
+| `/ezfarming go`, `/ezfarming stop` | lancer ou couper la ferme (quelle que soit la touche) |
+| `/ezfarming reglages` | écran de réglages (Cloth Config) |
+| `/ezfarming rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
+| `/ezfarming hud [on\|off]` | afficher ou masquer le panneau |
+| `/ezfarming perf` | ce que coûte le mod, en ms par tick et par image |
 
 Pour faire tourner la ferme en arrière-plan : **F3 + P** en jeu, sinon le jeu se met en pause dès qu'il
 perd le focus.
 
 ## Widget de barre (Omarchy)
 
-Moisson Glass affiche la ferme dans la barre, sans
+EZfarming Glass affiche la ferme dans la barre, sans
 ouvrir le jeu, à partir de l'état que le mod écrit chaque seconde
 (`$XDG_RUNTIME_DIR/moisson/etat.json`) :
 - **la pastille** : un épi, le nombre de récoltes et la cadence ; verte au champ, ambre à l'arrêt, grise
@@ -256,7 +258,7 @@ seul quand tu l'enregistres.
 Il faut un JDK 25.
 
 ```bash
-./gradlew build -Pminecraft_version=26.3     # build/libs/moisson-1.0.0+mc26.3.jar
+./gradlew build -Pminecraft_version=26.3     # build/libs/ezfarming-1.0.0+mc26.3.jar
 scripts/tout.sh --sans-jeu                   # toutes les versions + tests JUnit, jars dans dist/
 ```
 
@@ -278,11 +280,11 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - le rangement en shulker (machine à états, échecs : terrain protégé, coffre qui ne s'ouvre pas,
     shulker jamais ramassée) ;
   - les traductions : mêmes clés et paramètres en français et en anglais, aucune clé oubliée.
-- **Test en jeu** : un vrai client avec Moisson se connecte à un serveur dédié **sans aucun mod**.
+- **Test en jeu** : un vrai client avec EZfarming se connecte à un serveur dédié **sans aucun mod**.
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 26 scénarios, joués avec les gestes humains et les allers-retours par défaut :
+  - 28 scénarios, joués avec les gestes humains et les allers-retours par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
@@ -300,26 +302,31 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
        rangée cassée à l'aller et resemée au retour, la rigole sautée, tout à la houe, tout ramassé, terre
        intacte, en 64 s (13 à 18 s par rangée), aucune visée ratée, caméra douce (un seul tick à plus de 6°
        de changement de vitesse) ;
-    8. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
-    9. verrues du Nether, avec l'arrêt « tout est récolté » ;
-    10. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
-    11. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
-    12. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
-    13. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
-    14. poudre d'os ;
-    15. barre rapide pleine, graines au fond de l'inventaire ;
-    16. aucune graine : arrêt GRAINES ;
-    17. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    18. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
-    19. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    20. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
+    8. **rangée avec des trous** (terre nue laissée par un arrêt précédent, devant et derrière le point de
+       départ) : les trous semés avec la plante de la rangée, la partie derrière le départ finie avant de
+       changer de rangée ;
+    9. **rangée, inventaire presque plein** : plus rien ne rentre, il fait demi-tour, resème tout ce qu'il a
+       cassé (confirmé par le serveur), puis s'arrête (INVENTAIRE) ; aucune case de terre nue ;
+    10. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    11. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    12. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    13. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    14. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    15. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    16. poudre d'os ;
+    17. barre rapide pleine, graines au fond de l'inventaire ;
+    18. aucune graine : arrêt GRAINES ;
+    19. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    20. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    21. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    22. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
         terre ni oubliée dans le monde ;
-    21. journal des sessions et état pour le widget ;
-    22. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
-    23. écran de réglages par `/moisson reglages` et par Mod Menu ;
-    24. inventaire plein sans shulker : arrêt INVENTAIRE ;
-    25. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
-    26. `/moisson go` et `/moisson stop` sans la touche.
+    23. journal des sessions et état pour le widget ;
+    24. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
+    25. écran de réglages par `/ezfarming reglages` et par Mod Menu ;
+    26. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    27. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
+    28. `/ezfarming go` et `/ezfarming stop` sans la touche.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
@@ -329,7 +336,7 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 ```
 
 Dernière validation (20/12/2026, 1.1.1, caméra à accélération bornée puis rangée comme à la main) : **les
-26 scénarios passent sur 26.1.2 et sur 26.3** (la rangée : 62 à 64 s pour 4 × 30 blés, 0 visée ratée). Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
+28 scénarios passent sur 26.1.2 et sur 26.3** (la rangée : 62 à 64 s pour 4 × 30 blés, 0 visée ratée). Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
 correction qui le concernait.
 - La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 3 min environ (5 min avec
   l'ancien balayage), 0 à 2 visées ratées (17 avant).
@@ -376,9 +383,9 @@ src/main/java/fr/piwi/moisson/
   Session             l'adaptateur Minecraft : relit la zone toutes les 10 ticks, vise (rayon), casse, sème, marche
   Rangement           la shulker : emplacement sûr, pose, transfert, casse, ramassage
   Fichiers, Rapport   journal des sessions et état pour le widget (écrits hors du thread de rendu)
-  reglages/           écran Cloth Config (Mod Menu, /moisson reglages)
+  reglages/           écran Cloth Config (Mod Menu, /ezfarming reglages)
   Cultures            familles, maturité, graine, support et face à cliquer pour resemer
-  MoissonClient       touche, tick, panneau, commandes
+  EZfarmingClient       touche, tick, panneau, commandes
   mixin/MinecraftMixin  coupe continueAttack pendant la ferme (sinon le jeu annule la casse d'un melon)
 src/compat/mc<ver>/   les quelques appels qui changent entre 26.1.2 et 26.3
 src/gametest/         le test en jeu (client + serveur dédié)
@@ -393,7 +400,7 @@ src/gametest/         le test en jeu (client + serveur dédié)
 - **Marcher** : les touches avancer, sauter et s'accroupir sont pressées par le mod, la caméra tournée
   vers la case suivante du chemin. Le terrain du chemin regarde les formes de collision : pieds et tête
   libres, un sol dessous entre 0,5 et 1 de haut, ni eau ni bloc qui pique.
-- **Coût** : mesuré par `/moisson perf` et vérifié par le test en jeu (moins de 1 ms par tick en
+- **Coût** : mesuré par `/ezfarming perf` et vérifié par le test en jeu (moins de 1 ms par tick en
   moyenne, recherche de chemin comprise).
 
 <!-- vitrine:avis:debut -->
@@ -411,6 +418,6 @@ CC0 1.0 (domaine public).
 
 <p align="center"><sub>
   <b>Mods Minecraft</b>, dans la même famille :<br>
-  <a href="https://github.com/PIWI10/filon">Filon</a>
+  <a href="https://github.com/PIWI10/VeinMine">VeinMine</a>
 </sub></p>
 <!-- vitrine:famille:fin -->

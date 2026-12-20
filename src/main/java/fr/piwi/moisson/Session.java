@@ -470,7 +470,7 @@ public final class Session {
 				Compat.sonArret(mc);
 			}
 			if (c.notificationBureau) {
-				Notification.bureau("Moisson", messageArret(raison).getString());
+				Notification.bureau("EZfarming", messageArret(raison).getString());
 			}
 		}
 	}

@@ -1073,8 +1073,17 @@ public class MoissonGameTest implements FabricClientGameTest {
 		cmd("kill @e[type=item]");
 	}
 
-	/** La session qui vient de finir est dans le journal, et l'état pour le widget dit « arrêtée ». */
+	/** Une session lancée puis coupée à la main est dans le journal, et l'état pour le widget dit « arrêtée ». */
 	private void journalEtEtat() {
+		// Sa propre session (le scénario d'avant peut s'être arrêté pour une autre raison).
+		int ox = 1280;
+		terrain(ox);
+		cmd(String.format("fill %d %d -1 %d %d 1 farmland[moisture=7]", ox - 1, SOL, ox + 1, SOL));
+		cmd(String.format("fill %d %d -1 %d %d 1 wheat[age=7]", ox - 1, PIEDS, ox + 1, PIEDS));
+		preparer(ox, 3, null);
+		activer();
+		attendre(() -> session().recoltes() >= 2 && !session().butin().isEmpty(), 600, "premières récoltes ramassées");
+		desactiver();
 		Fichiers.attendreEcritures();
 		try {
 			List<String> lignes = Files.readAllLines(journal);
@@ -1095,7 +1104,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 	/** L'écran de réglages s'ouvre par /moisson reglages (Lunar cache le bouton de Mod Menu) et par Mod Menu. */
 	private void ecranDeReglages() {
 		check(net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("cloth-config"), "Cloth Config absent du client de test");
-		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson reglages"));
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("ezfarming reglages"));
 		ctx.waitTicks(10);
 		String parCommande = ctx.computeOnClient(mc -> String.valueOf(Compat.screen(mc)));
 		check(parCommande.contains("clothconfig"), "/moisson reglages n'a pas ouvert l'écran : " + parCommande);
@@ -1131,9 +1140,9 @@ public class MoissonGameTest implements FabricClientGameTest {
 	private void commandes() {
 		terrain(940);
 		preparer(940, 0, null);
-		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson go"));
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("ezfarming go"));
 		attendre(() -> session().isActive(), 40, "démarrage par /moisson go");
-		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson stop"));
+		ctx.runOnClient(mc -> mc.getConnection().sendCommand("ezfarming stop"));
 		attendre(() -> !session().isActive(), 40, "arrêt par /moisson stop");
 		check(session().derniereRaison() == Raison.MANUEL, "arrêt " + session().derniereRaison());
 		MoissonClient.LOGGER.info("[test] OK commandes /moisson go et stop");

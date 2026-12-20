@@ -16,6 +16,6 @@ version=$(grep '^version=' gradle.properties | cut -d= -f2)
 for v in "${VERSIONS[@]}"; do
 	echo "== Minecraft $v : ${taches[*]}"
 	./gradlew "${taches[@]}" -Pminecraft_version="$v"
-	cp "build/libs/moisson-${version}+mc${v}.jar" dist/
+	cp "build/libs/ezfarming-${version}+mc${v}.jar" dist/
 done
 ls -l dist

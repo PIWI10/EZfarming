@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 
 public final class MoissonClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("moisson");
-	public static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("moisson")
+	public static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("ezfarming")
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
 
 	private static final Session SESSION = new Session();
@@ -98,6 +98,6 @@ public final class MoissonClient implements ClientModInitializer {
 		});
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> Commandes.enregistrer(dispatcher));
 
-		LOGGER.info("Moisson prête");
+		LOGGER.info("EZfarming prête");
 	}
 }

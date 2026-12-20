@@ -20,7 +20,14 @@ final class Commandes {
 	}
 
 	static void enregistrer(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-		dispatcher.register(ClientCommands.literal("moisson")
+		// /ezfarming, et /moisson (l'ancien nom du mod) qui fait exactement la même chose.
+		for (String nom : new String[] {"ezfarming", "moisson"}) {
+			enregistrer(dispatcher, nom);
+		}
+	}
+
+	private static void enregistrer(CommandDispatcher<FabricClientCommandSource> dispatcher, String nom) {
+		dispatcher.register(ClientCommands.literal(nom)
 				.executes(Commandes::bilan)
 				.then(ClientCommands.literal("perf").executes(Commandes::perf))
 				// Lancer ou couper depuis le chat, quelle que soit la touche.
