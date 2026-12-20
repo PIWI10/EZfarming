@@ -129,7 +129,7 @@ Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main
   la récolte (en gardant 64 graines de chaque sorte pour resemer), la casse, la reprend, et continue.
 - **Écran de réglages** (Cloth Config) : `/moisson reglages`, ou le bouton de Mod Menu (que Lunar cache).
 - **Journal des sessions** (`moisson/sessions.jsonl`) et **état pour le widget de barre**
-  [Moisson Glass](https://github.com/PIWI10/omarchy-moisson-glass) (`$XDG_RUNTIME_DIR/moisson/etat.json`).
+  Moisson Glass (`$XDG_RUNTIME_DIR/moisson/etat.json`).
 - **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, cadence par heure, semis, shulkers,
   buissons cueillis, butin.
 - Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
@@ -210,7 +210,7 @@ perd le focus.
 
 ## Widget de barre (Omarchy)
 
-[Moisson Glass](https://github.com/PIWI10/omarchy-moisson-glass) affiche la ferme dans la barre, sans
+Moisson Glass affiche la ferme dans la barre, sans
 ouvrir le jeu, à partir de l'état que le mod écrit chaque seconde
 (`$XDG_RUNTIME_DIR/moisson/etat.json`) :
 - **la pastille** : un épi, le nombre de récoltes et la cadence ; verte au champ, ambre à l'arrêt, grise
@@ -411,6 +411,6 @@ CC0 1.0 (domaine public).
 
 <p align="center"><sub>
   <b>Mods Minecraft</b>, dans la même famille :<br>
-  <a href="https://github.com/PIWI10/hamecon">Hameçon</a>
+  <a href="https://github.com/PIWI10/filon">Filon</a>
 </sub></p>
 <!-- vitrine:famille:fin -->
