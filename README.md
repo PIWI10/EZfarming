@@ -9,7 +9,8 @@
 
 <p align="center">
   F7 : une rangée comme à la main (cassée à l'aller, resemée au retour). F8 : le champ entier en allers-retours.<br>
-  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 28 scénarios.
+  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 28 scénarios.<br>
+  Widget de barre Omarchy : <a href="https://github.com/PIWI10/omarchy-ezfarming-glass">EZfarming Glass</a>.
 </p>
 
 <p align="center">
@@ -30,7 +31,7 @@
 
 <p align="center">
   <a href="#utilisation"><img src="docs/vitrine/bouton-1.png" height="36" alt="Utilisation"></a>
-  <a href="#installation"><img src="docs/vitrine/bouton-2.png" height="36" alt="Installation"></a>
+  <a href="https://github.com/PIWI10/omarchy-ezfarming-glass"><img src="docs/vitrine/bouton-2.png" height="36" alt="EZfarming Glass"></a>
 </p>
 
 <p align="center">
@@ -131,7 +132,7 @@ EZfarming envoie exactement les paquets d'un joueur qui casse et clique à la ma
   la récolte (en gardant 64 graines de chaque sorte pour resemer), la casse, la reprend, et continue.
 - **Écran de réglages** (Cloth Config) : `/ezfarming reglages`, ou le bouton de Mod Menu (que Lunar cache).
 - **Journal des sessions** (`moisson/sessions.jsonl`) et **état pour le widget de barre**
-  EZfarming Glass (`$XDG_RUNTIME_DIR/moisson/etat.json`).
+  [EZfarming Glass](https://github.com/PIWI10/omarchy-ezfarming-glass) (`$XDG_RUNTIME_DIR/moisson/etat.json`).
 - **Panneau** à gauche de l'écran : ce qu'il fait, récoltes, cadence par heure, semis, shulkers,
   buissons cueillis, butin.
 - Un écran ouvert (inventaire, chat, pause) met la ferme **en pause**, sans l'arrêter.
@@ -212,7 +213,7 @@ perd le focus.
 
 ## Widget de barre (Omarchy)
 
-EZfarming Glass affiche la ferme dans la barre, sans
+[EZfarming Glass](https://github.com/PIWI10/omarchy-ezfarming-glass) affiche la ferme dans la barre, sans
 ouvrir le jeu, à partir de l'état que le mod écrit chaque seconde
 (`$XDG_RUNTIME_DIR/moisson/etat.json`) :
 - **la pastille** : un épi, le nombre de récoltes et la cadence ; verte au champ, ambre à l'arrêt, grise
