@@ -2086,6 +2086,8 @@ public final class Session {
 		ligneCote = null;
 		rangeeCote = null;
 		rangeeActive = false;
+		rangeePlante = null;
+		rangeePleine = false;
 		lignes = 0;
 		BlockPos ici = pieds(p);
 		ligneY = ici.getY();
@@ -2221,6 +2223,15 @@ public final class Session {
 	private float rangeeTangage;
 	private float rangeeDecalage;
 	private long rangeeRegardA;
+	/** La plante de la rangée (la dernière mûre cassée) : pour semer aussi les cases vides qu'on n'a pas cassées. */
+	private BlockState rangeePlante;
+	/** La rangée a été prolongée derrière le départ (des cases à faire de l'autre côté) : une seule fois. */
+	private boolean rangeeProlongee;
+	/** Inventaire plein pendant l'aller : on a fait demi-tour pour resemer ; au bout, on s'arrête. */
+	private boolean rangeePleine;
+	/** La case ratée visée exprès, et depuis quand : au bout de 1,5 s on la laisse et on continue. */
+	private long rangeeRateeCle = Long.MIN_VALUE;
+	private long rangeeRateeDepuis;
 
 	private void commencerRangee(BlockPos debut, BlockPos fin, Direction sens) {
 		rangeeActive = true;
@@ -2233,6 +2244,82 @@ public final class Session {
 		rangeeAvance = -Double.MAX_VALUE;
 		rangeeSansAvance = 0;
 		rangeeRegardA = 0;
+		rangeeProlongee = false;
+		rangeeRateeCle = Long.MIN_VALUE;
+	}
+
+	/**
+	 * Au retour, les cases vides de la rangée (terre labourée nue) qu'on n'a pas cassées soi-même (un arrêt
+	 * précédent, un autre joueur) : semées comme les autres, avec la plante de la rangée.
+	 */
+	private void semisOrphelins(LocalPlayer p, Direction sens) {
+		BlockState plante = rangeePlante;
+		if (plante == null) {
+			// Pas encore de plante cassée dans cette rangée : celle des cases voisines.
+			BlockPos ici = pieds(p);
+			for (int k = -3; k <= 3 && plante == null; k++) {
+				for (int l = -1; l <= 1 && plante == null; l++) {
+					BlockPos q = ici.relative(sens, k).relative(sens.getClockWise(), l);
+					BlockState b = monde.getBlockState(q);
+					if (Cultures.famille(b) == Cultures.Famille.SEMIS) {
+						plante = b;
+					}
+				}
+			}
+			if (plante == null) {
+				return;
+			}
+		}
+		BlockState jeune = Cultures.jeunePlante(plante);
+		Item graine = Cultures.graine(plante);
+		BlockPos ici = pieds(p);
+		for (int k = -1; k <= 4; k++) {
+			BlockPos q = new BlockPos(ici.getX(), ligneY, ici.getZ()).relative(sens, k);
+			if (!surLaRangee(q.getX(), q.getZ()) || aSemer.containsKey(q.asLong()) || !monde.getBlockState(q).isAir()
+					|| !Cultures.solOk(monde, q, jeune)) {
+				continue;
+			}
+			Semis semis = new Semis(q.immutable(), jeune, graine);
+			aSemer.put(q.asLong(), semis);
+			taches.add(tacheSemis(semis));
+		}
+	}
+
+	/**
+	 * Revenu au départ de la rangée : si elle continue derrière (le départ était au milieu du champ) avec
+	 * des cases à faire (plantes mûres, terre nue), on la finit avant de changer de rangée.
+	 */
+	private boolean prolongerRangee(MoissonConfig c) {
+		if (rangeeProlongee) {
+			return false;
+		}
+		rangeeProlongee = true;
+		Direction retour = rangeeSens.getOpposite();
+		BlockPos bout = boutDeLigne(rangeeDebut, retour, c);
+		if (bout == null) {
+			return false;
+		}
+		boolean aFaire = false;
+		BlockPos q = rangeeDebut;
+		while (!q.equals(bout) && !aFaire) {
+			q = q.relative(retour);
+			BlockState b = monde.getBlockState(q);
+			Cultures.Famille f = Cultures.famille(b);
+			aFaire = (f != null && Cultures.mure(monde, q, b, f))
+					|| (b.isAir() && monde.getBlockState(q.below()).getBlock() instanceof FarmlandBlock);
+		}
+		if (!aFaire) {
+			return false;
+		}
+		MoissonClient.LOGGER.info("(moisson) rangée prolongée derrière le départ : jusqu'à {}", bout.toShortString());
+		rangeeDebut = bout;
+		minX = Math.min(minX, bout.getX());
+		maxX = Math.max(maxX, bout.getX());
+		minZ = Math.min(minZ, bout.getZ());
+		maxZ = Math.max(maxZ, bout.getZ());
+		rangeeAvance = -Double.MAX_VALUE;
+		rangeeSansAvance = 0;
+		return true;
 	}
 
 	/** Ce bloc est-il sur la rangée en cours (entre ses deux bouts) ? */
@@ -2260,6 +2347,9 @@ public final class Session {
 		double axeZ = rangeeDebut.getZ() + 0.5;
 		double reste = (but.getX() + 0.5 - p.getX()) * ux + (but.getZ() + 0.5 - p.getZ()) * uz;
 
+		if (!casser) {
+			semisOrphelins(p, sens);
+		}
 		// La prochaine case à faire devant soi sur la rangée (à l'aller : une plante mûre ; au retour : une
 		// case à resemer, ou une plante mûre oubliée).
 		Tache prochaine = null;
@@ -2270,8 +2360,9 @@ public final class Session {
 				continue;
 			}
 			double av = (t.x() + 0.5 - p.getX()) * ux + (t.z() + 0.5 - p.getZ()) * uz;
-			// Au retour, la case du demi-tour (juste derrière soi en se retournant) compte encore.
-			if (av > (casser ? -0.4 : -1.2) && av < avanceProchaine) {
+			// Au retour, les cases du demi-tour (jusqu'à 2,6 blocs derrière soi en se retournant, la dernière
+			// cassée avant un inventaire plein) comptent encore : on les sème avant de repartir.
+			if (av > (casser ? -0.4 : -2.6) && av < avanceProchaine) {
 				avanceProchaine = av;
 				prochaine = t;
 			}
@@ -2288,6 +2379,22 @@ public final class Session {
 				rangeeRegardA = 0;
 				return true;
 			}
+			if (prolongerRangee(c)) {
+				return true;
+			}
+			if (rangeePleine) {
+				// Tout ce qu'on a cassé est resemé : l'inventaire est plein, on s'arrête là (après les
+				// confirmations du serveur, pour que le bilan soit juste).
+				if (aSemer.values().stream().anyMatch(semis -> semis.verifierA > 0)) {
+					lacher(mc);
+					return true;
+				}
+				rangeePleine = false;
+				if (p.getInventory().getFreeSlot() < 0) {
+					arreter(mc, Raison.INVENTAIRE);
+					return true;
+				}
+			}
 			if (c.ligneRetour && rangeeSuivante(c)) {
 				return true;
 			}
@@ -2303,6 +2410,21 @@ public final class Session {
 		// Comme à la main, le regard reste fixe un peu devant soi : c'est la marche qui amène chaque case sous
 		// le viseur. Seule une case ratée (déjà trop près pour passer sous le viseur) est visée exprès.
 		boolean ratee = prochaine != null && avanceProchaine < 1.1;
+		if (ratee) {
+			if (prochaine.cle() != rangeeRateeCle) {
+				rangeeRateeCle = prochaine.cle();
+				rangeeRateeDepuis = tick;
+			} else if (tick - rangeeRateeDepuis > 30) {
+				// Pas moyen de la faire d'ici (masquée, refusée) : on la laisse et on continue.
+				if (trace) {
+					MoissonClient.LOGGER.info("(moisson) rangée : {} laissée après 1,5 s", prochaine);
+				}
+				ignorees.put(cleIgnore(prochaine), tick + IGNORE_TICKS);
+				rangeeRateeCle = Long.MIN_VALUE;
+				ratee = false;
+				prochaine = null;
+			}
+		}
 		if (!ratee) {
 			cibleRangee = null;
 			pointRangee = null;
@@ -2400,6 +2522,9 @@ public final class Session {
 				meilleurOutil(p, s);
 			}
 			taches.removeIf(t -> t.genre() == Tache.Genre.RECOLTER && t.cle() == ici.cle());
+			if (f == Cultures.Famille.SEMIS) {
+				rangeePlante = s;
+			}
 			commencerCasse(mc, p, pos, hit.getDirection());
 			return true;
 		}
@@ -2802,7 +2927,20 @@ public final class Session {
 				break;
 			}
 		}
-		if (objetSousLesPieds && ++ticksPlein > PLEIN_TICKS) {
+		if (objetSousLesPieds && ++ticksPlein > PLEIN_TICKS && rangeeActive) {
+			// En rangée : on ne s'arrête pas en laissant des cases cassées sans semis. À l'aller, demi-tour
+			// pour resemer (les graines utilisées libèrent de la place) ; au bout du retour, on s'arrête.
+			ticksPlein = 0;
+			if (phaseRangee == PhaseRangee.CASSE) {
+				MoissonClient.LOGGER.info("(moisson) inventaire plein : demi-tour pour resemer ce qui est cassé");
+				phaseRangee = PhaseRangee.SEME;
+				rangeePleine = true;
+				cibleRangee = null;
+				pointRangee = null;
+				rangeeAvance = -Double.MAX_VALUE;
+				rangeeSansAvance = 0;
+			}
+		} else if (objetSousLesPieds && ticksPlein > PLEIN_TICKS) {
 			arreter(mc, Raison.INVENTAIRE);
 		} else if (!objetSousLesPieds) {
 			ticksPlein = 0;

@@ -45,6 +45,12 @@ final class Commandes {
 				.then(ClientCommands.literal("rayon")
 						.then(ClientCommands.argument("blocs", IntegerArgumentType.integer(2, 64))
 								.executes(ctx -> rayon(ctx, IntegerArgumentType.getInteger(ctx, "blocs")))))
+				// Journal détaillé dans latest.log (suivi toutes les 2 s, cases laissées…), pour comprendre un souci.
+				.then(ClientCommands.literal("trace").executes(ctx -> {
+					Session.trace = !Session.trace;
+					ctx.getSource().sendFeedback(Component.translatable(Session.trace ? "moisson.trace.on" : "moisson.trace.off"));
+					return 1;
+				}))
 				.then(ClientCommands.literal("hud")
 						.executes(ctx -> hud(ctx, !MoissonClient.config().hud))
 						.then(ClientCommands.literal("on").executes(ctx -> hud(ctx, true)))

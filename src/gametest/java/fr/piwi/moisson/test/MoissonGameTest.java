@@ -102,6 +102,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("droite", this::ligneDroite);
 			scenario("droiteretour", this::ligneAllerRetour);
 			scenario("rangee", this::rangeeCommeALaMain);
+			scenario("rangeetrous", this::rangeeAvecTrous);
+			scenario("rangeeplein", this::rangeeInventairePlein);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -507,6 +509,74 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(camera.sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + camera.sautMax + "°");
 		attendre(() -> solPropre(ox, 18), 200, "blé ramassé");
 		MoissonClient.LOGGER.info("[test] OK rangée comme à la main ({} s)", camera.ticks / 20);
+	}
+
+	/**
+	 * Rangée avec des trous (cases de terre nue laissées par un arrêt précédent) : un trou devant et tout le
+	 * début de la rangée derrière le point de départ. Il sème les trous avec la plante de la rangée, finit
+	 * la partie derrière lui avant de passer à la rangée voisine, et tout le champ finit semé.
+	 */
+	private void rangeeAvecTrous() {
+		int ox = 1160;
+		terrain(ox, 18);
+		cmd(String.format("fill %d %d 0 %d %d 1 farmland[moisture=7]", ox - 14, SOL, ox + 15, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 1 wheat[age=7]", ox - 14, PIEDS, ox + 15, PIEDS));
+		cmd(String.format("fill %d %d 0 %d %d 0 air", ox - 14, PIEDS, ox - 8, PIEDS));
+		cmd(String.format("fill %d %d 0 %d %d 0 air", ox + 2, PIEDS, ox + 5, PIEDS));
+		List<BlockPos> champ = new ArrayList<>();
+		for (int z = 0; z <= 1; z++) {
+			for (int x = ox - 14; x <= ox + 15; x++) {
+				champ.add(new BlockPos(x, PIEDS, z));
+			}
+		}
+		preparer(ox - 7, 0, "iron_hoe");
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 6.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.getInput().pressKey(MoissonClient.ligneKey());
+		ctx.waitTicks(5);
+		check(session().isActive() && session().ligneDroite(), "la rangée ne s'est pas lancée (" + session().derniereRaison() + ")");
+		attendre(() -> !session().isActive(), 8000, "fin des rangées",
+				() -> "pas semé " + champ.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT).map(BlockPos::toShortString).toList());
+		MoissonClient.LOGGER.info("[test] rangée avec trous : {} récoltes, {} replantées, {} rangées",
+				session().recoltes(), session().replantees(), session().lignesFaites());
+		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
+		check(toutesJeunes(champ, Blocks.WHEAT), "pas semé : " + champ.stream().filter(pos -> age(pos) != 0)
+				.map(pos -> pos.toShortString() + " " + bloc(pos)).toList());
+		check(terreIntacte(ox - 14, ox + 15, 0, 1, 60), "terre labourée écrasée");
+		MoissonClient.LOGGER.info("[test] OK rangée avec trous");
+	}
+
+	/**
+	 * Rangée, inventaire presque plein (comme sur un vrai serveur avec des pommes de terre) : quand plus rien
+	 * ne rentre, il ne s'arrête pas en laissant des cases cassées sans semis. Il fait demi-tour, resème tout
+	 * ce qu'il a cassé, puis s'arrête (INVENTAIRE) : aucune case de terre nue.
+	 */
+	private void rangeeInventairePlein() {
+		int ox = 1220;
+		terrain(ox, 18);
+		cmd(String.format("fill %d %d 0 %d %d 0 farmland[moisture=7]", ox - 14, SOL, ox + 15, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 wheat[age=7]", ox - 14, PIEDS, ox + 15, PIEDS));
+		List<BlockPos> rangee = new ArrayList<>();
+		for (int x = ox - 14; x <= ox + 15; x++) {
+			rangee.add(new BlockPos(x, PIEDS, 0));
+		}
+		preparer(ox - 16, 0, "iron_hoe");
+		// Des graines d'avance (comme ses pommes de terre), puis de la pierre : il reste une case libre.
+		cmd("give @p wheat_seeds 64");
+		cmd("give @p stone " + 64 * 33);
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.getInput().pressKey(MoissonClient.ligneKey());
+		ctx.waitTicks(5);
+		check(session().isActive(), "la rangée ne s'est pas lancée (" + session().derniereRaison() + ")");
+		attendre(() -> !session().isActive(), 6000, "arrêt inventaire plein");
+		MoissonClient.LOGGER.info("[test] rangée inventaire plein : {} récoltes, {} replantées, arrêt {}",
+				session().recoltes(), session().replantees(), session().derniereRaison());
+		check(session().derniereRaison() == Raison.INVENTAIRE, "arrêt " + session().derniereRaison() + " au lieu de INVENTAIRE");
+		check(session().recoltes() > 0 && session().recoltes() < 30, session().recoltes() + " récoltes");
+		List<String> nues = rangee.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT).map(BlockPos::toShortString).toList();
+		check(nues.isEmpty(), "cases cassées laissées sans semis : " + nues);
+		MoissonClient.LOGGER.info("[test] OK rangée inventaire plein");
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */

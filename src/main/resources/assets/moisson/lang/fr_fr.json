@@ -108,6 +108,8 @@
 	"moisson.ligne.rien": "Moisson : pas de champ devant toi",
 	"moisson.config.ligneRetour": "Ligne droite : revenir par la ligne d'à côté",
 	"moisson.config.ligneRetour.aide": "Au bout de la ligne (F7), il se décale d'un couloir et revient, et ainsi de suite jusqu'au bord du champ. Sinon : un seul aller.",
+	"moisson.trace.on": "Moisson : journal détaillé activé (dans latest.log)",
+	"moisson.trace.off": "Moisson : journal détaillé coupé",
 	"moisson.config.rangee": "Ligne droite : une rangée à la fois",
 	"moisson.config.rangee.aide": "Comme à la main : il casse la rangée à l'aller, la resème au retour sur la même rangée (en trottant un peu), puis passe à la voisine d'un pas de côté. Sinon : une bande large d'un couloir.",
 	"moisson.config.balayage": "Balayer la rangée",
