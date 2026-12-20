@@ -303,8 +303,8 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière validation (20/12/2026, 1.1.1, caméra à accélération bornée) : **les 25 scénarios passent sur
-26.1.2 et sur 26.3**. Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
+Dernière validation (20/12/2026, 1.1.1, caméra à accélération bornée puis rangée comme à la main) : **les
+26 scénarios passent sur 26.1.2 et sur 26.3** (la rangée : 62 à 64 s pour 4 × 30 blés, 0 visée ratée). Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
 correction qui le concernait.
 - La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 3 min environ (5 min avec
   l'ancien balayage), 0 à 2 visées ratées (17 avant).
