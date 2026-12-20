@@ -474,6 +474,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			}
 		}
 		preparer(ox - 16, 0, "iron_hoe");
+		cmd("time set noon");
 		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
 		ctx.waitTicks(10);
 		ctx.getInput().pressKey(MoissonClient.ligneKey());
@@ -481,9 +482,15 @@ public class MoissonGameTest implements FabricClientGameTest {
 		check(session().isActive() && session().ligneDroite(), "la rangée ne s'est pas lancée (" + session().derniereRaison() + ")");
 		Camera camera = new Camera();
 		boolean fini = false;
+		// MOISSON_VIDEO=1 : une image tous les 2 ticks (10 images/s = temps réel) sur les deux premières rangées.
+		boolean video = "1".equals(System.getenv("MOISSON_VIDEO"));
+		int image = 0;
 		for (int t = 0; t < 20000 && !fini; t++) {
 			ctx.waitTicks(1);
 			camera.mesurer(ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()}));
+			if (video && t % 2 == 0 && session().lignesFaites() <= 2) {
+				ctx.takeScreenshot(String.format("rangee-%04d", image++));
+			}
 			if (t % 20 == 0) {
 				fini = !session().isActive();
 			}

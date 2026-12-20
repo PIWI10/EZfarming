@@ -8,8 +8,8 @@
 <p align="center"><b>Récolte, resème et ramasse en marchant dans le champ, même sur un serveur sans aucun mod.</b></p>
 
 <p align="center">
-  Allers-retours dans le champ ou ligne droite devant soi, à la houe, avec des gestes de joueur.<br>
-  Minecraft 26.3 et 26.1.2, Fabric. Widget de barre : <a href="https://github.com/PIWI10/omarchy-moisson-glass">Moisson Glass</a>.
+  F7 : une rangée comme à la main (cassée à l'aller, resemée au retour). F8 : le champ entier en allers-retours.<br>
+  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 26 scénarios.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 
 <p align="center">
   <a href="#utilisation"><img src="docs/vitrine/bouton-1.png" height="36" alt="Utilisation"></a>
-  <a href="https://github.com/PIWI10/omarchy-moisson-glass"><img src="docs/vitrine/bouton-2.png" height="36" alt="Moisson Glass"></a>
+  <a href="#installation"><img src="docs/vitrine/bouton-2.png" height="36" alt="Installation"></a>
 </p>
 
 <p align="center">
@@ -39,9 +39,33 @@
 <p align="center"><sub>Le test en jeu : un champ de 15 × 15 coupé par une rigole, récolté et resemé, panneau à gauche.</sub></p>
 <!-- vitrine:fin -->
 
-Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage parcourt le champ rangée par
-rangée : il récolte à la houe, resème et ramasse, en allers-retours ou tout droit devant lui. Le serveur
-n'a besoin d'aucun mod : Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main.
+Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage fait ton champ à ta place :
+il récolte à la houe, resème et ramasse, avec des gestes de joueur. Le serveur n'a besoin d'aucun mod :
+Moisson envoie exactement les paquets d'un joueur qui casse et clique à la main.
+
+### Trois façons de récolter
+
+| Touche | Mode | Pour quoi |
+|---|---|---|
+| **F7** | **La rangée, comme à la main** *(nouveau)* | Tu te places au bout d'une rangée. Il la casse à l'aller, la resème au retour sur la même rangée, puis passe à la voisine d'un pas de côté, jusqu'au bord du champ. Le geste a été relevé sur un vrai joueur. |
+| **F8** | **Le champ entier, en allers-retours** | Le champ est détecté jusqu'à ses bords, puis parcouru en couloirs de 5 blocs, d'un bout à l'autre. |
+| `/moisson rayon` | **La zone autour de toi** | Sans allers-retours : la plante la plus proche dans un carré, pour une petite ferme. |
+
+### Ce qui le rend différent
+
+- **Il marche dans le champ.** Pas de téléportation ni de portée étendue : il avance comme toi, contourne
+  l'eau, ne saute jamais sur la terre labourée et ramasse ce qui tombe.
+- **Des gestes de joueur.** La caméra accélère puis freine (jamais plus de 25° par tick, aucun à-coup), au
+  pas exact d'une vraie souris. Il clique là où le viseur touche vraiment, avec un rythme qui varie.
+- **Mesuré, pas promis.** 26 scénarios joués à chaque version par un vrai client contre un serveur vanilla
+  sans aucun mod, sur 26.1.2 et 26.3 :
+
+| Test en jeu | Résultat |
+|---|---|
+| Rangée comme à la main : 4 × 30 blés et une rigole | 120 / 120 cassés à la houe et resemés en **62 s**, aucune visée ratée |
+| Champ en longueur, 150 blés, en allers-retours | **1 min 50 à 2 min 30**, 0 à 3 visées ratées |
+| Grande ferme 15 × 15, 212 plantes | environ **3 min**, terre labourée intacte |
+| Coût | **0,14 à 0,22 ms** par tick en moyenne |
 
 ![Le panneau Moisson pendant la récolte du blé](docs/captures/hud-26.3.png)
 
@@ -133,7 +157,8 @@ reste repérable.
 
 ## Installation
 
-1. Construire les jars (voir [Compiler](#compiler)) ou prendre ceux de `dist/`.
+1. Télécharger le jar de ta version dans les [Releases](https://github.com/PIWI10/moisson/releases/latest)
+   (`moisson-<version>+mc26.3.jar` ou `+mc26.1.2.jar`), ou le construire (voir [Compiler](#compiler)).
 2. Copier le jar qui correspond à ta version dans le dossier de mods :
    - Lunar Client : `~/.lunarclient/profiles/26/mods/fabric-26.3/` (ou `fabric-26.1.2/`) ;
    - Fabric classique : `~/.minecraft/mods/`.
