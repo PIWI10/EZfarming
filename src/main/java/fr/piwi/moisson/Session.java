@@ -361,6 +361,9 @@ public final class Session {
 		main.repos();
 		changerTangageA = 0;
 		tickDerniereCasse = -1000;
+		rangeeActive = false;
+		cibleRangee = null;
+		pointRangee = null;
 		origine = pieds(p);
 		minX = origine.getX() - c.rayon;
 		maxX = origine.getX() + c.rayon;
@@ -852,7 +855,7 @@ public final class Session {
 		LocalPlayer p = mc.player;
 		if (active && p != null && p.onGround() && !p.isInWater() && !mc.options.keyJump.isDown()
 				&& (mc.options.keyUp.isDown() || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown())
-				&& presDUnTrou(pieds(p))) {
+				&& (rangeeActive ? presDuBord(p) : presDUnTrou(pieds(p)))) {
 			mc.options.keyShift.setDown(true);
 		}
 	}
@@ -975,7 +978,17 @@ public final class Session {
 			pause--;
 		}
 
-		// 0. Dans un couloir : on balaie la rangée du regard.
+		// 0. Ligne droite comme à la main : une rangée, cassée à l'aller, resemée au retour.
+		if (rangeeActive && visee == null && rangee(mc, p, c)) {
+			verifierPlein(mc, p, c);
+			if (active) {
+				verifierFin(mc, p, c);
+			}
+			return;
+		}
+		mc.options.keySprint.setDown(false);
+
+		// 0 bis. Dans un couloir : on balaie la rangée du regard.
 		if (c.balayage && enCouloir() && visee == null && balayer(mc, p, c)) {
 			verifierPlein(mc, p, c);
 			if (active) {
@@ -1800,14 +1813,20 @@ public final class Session {
 			boolean enRoute = planifierLigne(p, c);
 			if (!enRoute && ligneDroite && passage != null && iPassage >= passage.size()) {
 				// Au bout de la ligne : la suivante à côté, dans l'autre sens ; sinon on s'arrête.
-				if (c.ligneRetour && ligneSuivante(c)) {
+				if (c.ligneRetour && !c.rangee && ligneSuivante(c)) {
 					enRoute = planifierLigne(p, c);
 				}
 				// Une case de la ligne encore à faire (restée derrière, semis pas encore possible au passage) :
 				// on y retourne avant de s'arrêter. La zone ne contient que la ligne.
-				if (!enRoute && taches.stream().anyMatch(t -> (t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
-						&& !ignoree(t) && faisable(p, t))) {
-					enRoute = planifier(p, c);
+				boolean resteTravail = taches.stream().anyMatch(t -> ((t.genre() == Tache.Genre.RECOLTER || t.genre() == Tache.Genre.REPLANTER)
+						&& !ignoree(t) && faisable(p, t))
+						|| (t.genre() == Tache.Genre.RAMASSER && !ignoree(t) && p.distanceToSqr(t.x(), t.y(), t.z()) < 36));
+				// Des semis pas encore confirmés par le serveur : on attend sur place (sans repartir).
+				boolean attenteSemis = aSemer.values().stream().anyMatch(semis -> semis.verifierA > 0);
+				if (!enRoute && (resteTravail || attenteSemis)) {
+					if (resteTravail) {
+						enRoute = planifier(p, c);
+					}
 					// Déjà à portée (rien à marcher) : la visée s'en charge aux ticks suivants. Au plus 10 s
 					// sans pouvoir rien faire, puis on s'arrête quand même.
 					if (!enRoute && ++attenteFinDeLigne < FIN_DE_LIGNE_MAX) {
@@ -1929,6 +1948,35 @@ public final class Session {
 		return presDUnTrou(new BlockPos(c.x(), c.y(), c.z()));
 	}
 
+	/**
+	 * Au bord d'un trou (une rigole) ET tout près de ce bord : le corps à moins de 15 cm de la limite de la
+	 * case. Au milieu de la rangée qui longe l'eau, on marche debout (comme à la main) ; on s'accroupit
+	 * seulement si l'on dérive vers le bord.
+	 */
+	private boolean presDuBord(LocalPlayer p) {
+		BlockPos ici = pieds(p);
+		Terrain t = new Terrain();
+		double demi = p.getBbWidth() / 2.0 + 0.15;
+		for (Direction d : Direction.Plane.HORIZONTAL) {
+			int x = ici.getX() + d.getStepX();
+			int z = ici.getZ() + d.getStepZ();
+			int y = ici.getY();
+			if (t.debout(x, y, z) || !t.libre(x, y, z) || t.debout(x, y - 1, z)) {
+				continue;
+			}
+			double bord = switch (d) {
+				case EAST -> ici.getX() + 1 - p.getX();
+				case WEST -> p.getX() - ici.getX();
+				case SOUTH -> ici.getZ() + 1 - p.getZ();
+				default -> p.getZ() - ici.getZ();
+			};
+			if (bord < demi) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private boolean presDUnTrou(BlockPos pieds) {
 		Terrain t = new Terrain();
 		for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -2036,6 +2084,8 @@ public final class Session {
 	private boolean tracerLigne(LocalPlayer p, MoissonConfig c) {
 		ligneSens = Direction.fromYRot(p.getYRot());
 		ligneCote = null;
+		rangeeCote = null;
+		rangeeActive = false;
 		lignes = 0;
 		BlockPos ici = pieds(p);
 		ligneY = ici.getY();
@@ -2044,6 +2094,9 @@ public final class Session {
 			return false;
 		}
 		poserLigne(ici, fin, c, false);
+		if (c.rangee) {
+			commencerRangee(ici, fin, ligneSens);
+		}
 		return true;
 	}
 
@@ -2079,7 +2132,8 @@ public final class Session {
 		iPassage = allerAuDebut ? 0 : 1;
 		attenteFinDeLigne = 0;
 		lignes++;
-		int large = c.ecartCouloirs / 2 + 1;
+		// Une rangée à la fois (comme à la main) : la zone n'est que la rangée.
+		int large = c.rangee ? 0 : c.ecartCouloirs / 2 + 1;
 		boolean leLongDeX = ligneSens.getStepX() != 0;
 		int x0 = Math.min(debut.getX(), fin.getX()) - (leLongDeX ? 1 : large);
 		int x1 = Math.max(debut.getX(), fin.getX()) + (leLongDeX ? 1 : large);
@@ -2144,6 +2198,268 @@ public final class Session {
 		ligneSens = retour;
 		poserLigne(debut, bout, c, true);
 		return true;
+	}
+
+	// ------------------------------------------------------------------ rangée (comme à la main)
+
+	/** Aller : on casse ; retour sur la même rangée : on resème (et on casse ce qui aurait échappé). */
+	private enum PhaseRangee { CASSE, SEME }
+
+	private boolean rangeeActive;
+	private PhaseRangee phaseRangee = PhaseRangee.CASSE;
+	private BlockPos rangeeDebut;
+	private BlockPos rangeeFin;
+	/** Le sens de l'aller (le même pour toutes les rangées : on repart toujours du même bord). */
+	private Direction rangeeSens;
+	/** De quel côté sont les rangées suivantes (choisi au bout de la première). */
+	private Direction rangeeCote;
+	private Tache cibleRangee;
+	private Vec3 pointRangee;
+	private boolean rangeeMarche;
+	private double rangeeAvance;
+	private int rangeeSansAvance;
+	private float rangeeTangage;
+	private float rangeeDecalage;
+	private long rangeeRegardA;
+
+	private void commencerRangee(BlockPos debut, BlockPos fin, Direction sens) {
+		rangeeActive = true;
+		phaseRangee = PhaseRangee.CASSE;
+		rangeeDebut = debut;
+		rangeeFin = fin;
+		rangeeSens = sens;
+		cibleRangee = null;
+		pointRangee = null;
+		rangeeAvance = -Double.MAX_VALUE;
+		rangeeSansAvance = 0;
+		rangeeRegardA = 0;
+	}
+
+	/** Ce bloc est-il sur la rangée en cours (entre ses deux bouts) ? */
+	private boolean surLaRangee(int x, int z) {
+		if (rangeeSens.getStepX() != 0) {
+			return z == rangeeDebut.getZ() && x >= Math.min(rangeeDebut.getX(), rangeeFin.getX()) && x <= Math.max(rangeeDebut.getX(), rangeeFin.getX());
+		}
+		return x == rangeeDebut.getX() && z >= Math.min(rangeeDebut.getZ(), rangeeFin.getZ()) && z <= Math.max(rangeeDebut.getZ(), rangeeFin.getZ());
+	}
+
+	/**
+	 * Un tick de rangée, comme on le fait à la main : on marche d'un pas régulier le long de la rangée, le
+	 * regard sur la prochaine case à faire, et on clique à un rythme régulier sur ce que le viseur touche.
+	 * À l'aller on casse (houe en main), au retour on resème (graines dans l'autre main) un peu plus vite,
+	 * en trottant. Au bout, on fait demi-tour sans s'arrêter ; revenu au départ, on passe à la rangée
+	 * voisine d'un pas de côté. Faux : la marche normale reprend (fini, ou bloqué).
+	 */
+	private boolean rangee(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		boolean casser = phaseRangee == PhaseRangee.CASSE;
+		Direction sens = casser ? rangeeSens : rangeeSens.getOpposite();
+		BlockPos but = casser ? rangeeFin : rangeeDebut;
+		double ux = sens.getStepX();
+		double uz = sens.getStepZ();
+		double axeX = rangeeDebut.getX() + 0.5;
+		double axeZ = rangeeDebut.getZ() + 0.5;
+		double reste = (but.getX() + 0.5 - p.getX()) * ux + (but.getZ() + 0.5 - p.getZ()) * uz;
+
+		// La prochaine case à faire devant soi sur la rangée (à l'aller : une plante mûre ; au retour : une
+		// case à resemer, ou une plante mûre oubliée).
+		Tache prochaine = null;
+		double avanceProchaine = Double.MAX_VALUE;
+		for (Tache t : taches) {
+			boolean utile = t.genre() == Tache.Genre.RECOLTER || (!casser && t.genre() == Tache.Genre.REPLANTER);
+			if (!utile || !surLaRangee(t.bx(), t.bz()) || ignoree(t) || !faisable(p, t)) {
+				continue;
+			}
+			double av = (t.x() + 0.5 - p.getX()) * ux + (t.z() + 0.5 - p.getZ()) * uz;
+			// Au retour, la case du demi-tour (juste derrière soi en se retournant) compte encore.
+			if (av > (casser ? -0.4 : -1.2) && av < avanceProchaine) {
+				avanceProchaine = av;
+				prochaine = t;
+			}
+		}
+
+		// Au bout de la rangée : demi-tour (retour) ou rangée suivante.
+		if (reste <= 0.6 && (prochaine == null || avanceProchaine > reste + 0.6)) {
+			if (casser) {
+				phaseRangee = PhaseRangee.SEME;
+				cibleRangee = null;
+				pointRangee = null;
+				rangeeAvance = -Double.MAX_VALUE;
+				rangeeSansAvance = 0;
+				rangeeRegardA = 0;
+				return true;
+			}
+			if (c.ligneRetour && rangeeSuivante(c)) {
+				return true;
+			}
+			// Fini : la marche normale ramasse et finit ce qui reste, puis s'arrête (LIGNE).
+			rangeeActive = false;
+			iPassage = passage == null ? 0 : passage.size();
+			lacher(mc);
+			return false;
+		}
+
+		// Le regard : sur la prochaine case (un point visible, gardé tant qu'elle reste la prochaine) ; sinon
+		// le long de la rangée, plus ou moins bas, et ça change de temps en temps.
+		// Comme à la main, le regard reste fixe un peu devant soi : c'est la marche qui amène chaque case sous
+		// le viseur. Seule une case ratée (déjà trop près pour passer sous le viseur) est visée exprès.
+		boolean ratee = prochaine != null && avanceProchaine < 1.1;
+		if (!ratee) {
+			cibleRangee = null;
+			pointRangee = null;
+		} else if (cibleRangee == null || prochaine.cle() != cibleRangee.cle() || prochaine.genre() != cibleRangee.genre()) {
+			cibleRangee = prochaine;
+			pointRangee = pointVisible(p, prochaine);
+			tete.nouveauGeste(true);
+		}
+		if (tick >= rangeeRegardA) {
+			// À l'aller le rayon passe dans les plantes 1 à 2 blocs devant ; au retour il touche la terre 1,3 à
+			// 1,8 bloc devant.
+			rangeeTangage = casser ? 34f + random.nextFloat() * 8f : 42f + random.nextFloat() * 8f;
+			rangeeDecalage = (random.nextFloat() - 0.5f) * 4f;
+			rangeeRegardA = tick + 40 + random.nextInt(60);
+		}
+		float cibleLacet;
+		float cibleTangage;
+		if (pointRangee != null) {
+			float[] ang = angles(p, pointRangee);
+			cibleLacet = ang[0];
+			cibleTangage = ang[1];
+		} else {
+			// Le long de l'axe de la rangée, 2 blocs devant (corrige un petit écart de côté).
+			double le = (p.getX() - axeX) * ux + (p.getZ() - axeZ) * uz;
+			double vx = axeX + ux * (le + 2.0) - p.getX();
+			double vz = axeZ + uz * (le + 2.0) - p.getZ();
+			cibleLacet = Regard.lacet(vx, vz) + rangeeDecalage;
+			cibleTangage = rangeeTangage;
+		}
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, VITESSE_BALAYAGE);
+		tourner(p, r[0], r[1]);
+		vivantAncre = false;
+		etat = casser ? "récolte" : "sème";
+
+		// Le clic, à un rythme régulier (un peu plus vif pour semer), sur ce que le viseur touche.
+		if (tick >= prochainCoup) {
+			BlockHitResult hit = rayon(p);
+			if (hit != null && gesteRangee(mc, p, c, hit, casser)) {
+				prochainCoup = tick + (casser ? rythme.delai(2, 4) : rythme.delai(2, 3));
+			}
+		}
+
+		// La marche : d'un pas régulier ; on ne s'arrête que pour une case ratée.
+		rangeeMarche = !ratee;
+		double le = (p.getX() - axeX) * ux + (p.getZ() - axeZ) * uz;
+		if (le > rangeeAvance + 0.05) {
+			rangeeAvance = le;
+			rangeeSansAvance = 0;
+		} else if (++rangeeSansAvance > 100) {
+			// Bloqué (un obstacle, une case qu'on n'arrive pas à faire) : la marche normale prend le relais.
+			if (trace) {
+				MoissonClient.LOGGER.info("(moisson) rangée : plus d'avance, la marche normale reprend");
+			}
+			if (prochaine != null) {
+				ignorees.put(cleIgnore(prochaine), tick + IGNORE_TICKS);
+			}
+			rangeeSansAvance = 0;
+			return false;
+		}
+		// Vers un point de l'axe un peu devant soi : on reste sur la rangée, quelle que soit la direction du
+		// regard (au demi-tour, on recule puis on se retourne sans s'arrêter).
+		double devantX = (rangeeSens.getStepX() != 0 ? p.getX() : axeX) + ux * 1.5;
+		double devantZ = (rangeeSens.getStepZ() != 0 ? p.getZ() : axeZ) + uz * 1.5;
+		double dx = devantX - p.getX();
+		double dz = devantZ - p.getZ();
+		double rel = Math.toRadians(Regard.ecart(p.getYRot(), Regard.lacet(dx, dz)));
+		double av = Math.cos(rel);
+		double cote = Math.sin(rel);
+		boolean marcher = rangeeMarche && reste > 0.3;
+		mc.options.keyUp.setDown(marcher && av > 0.38);
+		mc.options.keyDown.setDown(marcher && av < -0.38);
+		mc.options.keyRight.setDown(marcher && cote > 0.38);
+		mc.options.keyLeft.setDown(marcher && cote < -0.38);
+		// Au retour, un petit trot quand rien n'est raté (la resème suit) ; jamais à l'aller.
+		mc.options.keySprint.setDown(!casser && marcher && av > 0.9);
+		mc.options.keyShift.setDown(presDuBord(p));
+		marche = true;
+		return true;
+	}
+
+	/** Ce que le viseur touche, sur la rangée : une plante mûre (cassée), ou au retour une case vide (resemée). */
+	private boolean gesteRangee(Minecraft mc, LocalPlayer p, MoissonConfig c, BlockHitResult hit, boolean casser) {
+		BlockPos pos = hit.getBlockPos();
+		if (!p.isWithinBlockInteractionRange(pos, 0.0)) {
+			return false;
+		}
+		BlockState s = monde.getBlockState(pos);
+		Cultures.Famille f = Cultures.famille(s);
+		Tache ici = Tache.bloc(Tache.Genre.RECOLTER, pos.getX(), pos.getY(), pos.getZ());
+		if (surLaRangee(pos.getX(), pos.getZ()) && f != null && f != Cultures.Famille.BAIES && Cultures.activee(f, c)
+				&& Cultures.mure(monde, pos, s, f) && !ignoree(ici)) {
+			if (f == Cultures.Famille.SEMIS && c.houe) {
+				prendreHoue(p);
+			} else if (c.meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
+				meilleurOutil(p, s);
+			}
+			taches.removeIf(t -> t.genre() == Tache.Genre.RECOLTER && t.cle() == ici.cle());
+			commencerCasse(mc, p, pos, hit.getDirection());
+			return true;
+		}
+		if (!casser && hit.getDirection() == Direction.UP) {
+			BlockPos case_ = pos.above();
+			Semis semis = aSemer.get(case_.asLong());
+			if (semis != null && surLaRangee(case_.getX(), case_.getZ()) && semis.verifierA == 0 && monde.getBlockState(case_).isAir()
+					&& Cultures.support(case_, semis.jeune).equals(pos) && Cultures.solOk(monde, case_, semis.jeune)) {
+				InteractionHand main = prendre(mc, p, semis.graine);
+				if (main == null) {
+					return false;
+				}
+				taches.removeIf(t -> t.genre() == Tache.Genre.REPLANTER && t.cle() == Tache.cleBloc(case_.getX(), case_.getY(), case_.getZ()));
+				semer(mc, p, case_, main, hit);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Revenu au départ d'une rangée : la voisine (à 1, 2 ou 3 blocs, une rigole entre deux ne compte pas),
+	 * du côté où le champ continue. On y passe d'un pas de côté en se retournant, sans s'arrêter.
+	 */
+	private boolean rangeeSuivante(MoissonConfig c) {
+		if (rangeeCote == null) {
+			// Le côté où le champ continue, regardé au milieu de la rangée (le départ peut être avant le champ).
+			Direction droite = rangeeSens.getClockWise();
+			BlockPos milieu = new BlockPos((rangeeDebut.getX() + rangeeFin.getX()) / 2, ligneY, (rangeeDebut.getZ() + rangeeFin.getZ()) / 2);
+			int aDroite = 0;
+			int aGauche = 0;
+			for (int k = 1; k <= 3; k++) {
+				aDroite += estChamp(milieu.getX() + droite.getStepX() * k, ligneY, milieu.getZ() + droite.getStepZ() * k, false) ? 1 : 0;
+				aGauche += estChamp(milieu.getX() - droite.getStepX() * k, ligneY, milieu.getZ() - droite.getStepZ() * k, false) ? 1 : 0;
+			}
+			if (aDroite == 0 && aGauche == 0) {
+				return false;
+			}
+			rangeeCote = aDroite >= aGauche ? droite : droite.getOpposite();
+		}
+		for (int k = 1; k <= 3; k++) {
+			BlockPos debut = rangeeDebut.relative(rangeeCote, k);
+			// Le départ peut être juste avant le champ (on a commencé au bord) : la rangée y commence à 2 blocs près.
+			boolean champ = false;
+			for (int j = 0; j <= 2 && !champ; j++) {
+				BlockPos essai = debut.relative(rangeeSens, j);
+				champ = estChamp(essai.getX(), ligneY, essai.getZ(), false);
+			}
+			if (!champ) {
+				continue;
+			}
+			BlockPos fin = boutDeLigne(debut, rangeeSens, MoissonClient.config());
+			if (fin == null) {
+				continue;
+			}
+			poserLigne(debut, fin, c, false);
+			commencerRangee(debut, fin, rangeeSens);
+			return true;
+		}
+		return false;
 	}
 
 	/** Une passe complète du champ, en commençant par le coin le plus proche. */
@@ -2463,6 +2779,7 @@ public final class Session {
 			mc.options.keyUp.setDown(false);
 			mc.options.keyShift.setDown(false);
 			mc.options.keyJump.setDown(false);
+			mc.options.keySprint.setDown(false);
 			marche = false;
 		}
 	}

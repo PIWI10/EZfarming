@@ -147,13 +147,22 @@ vont toutes seules) :
 | Touche | Commande | Ce qu'il fait |
 |---|---|---|
 | **F8** | `/moisson go` | **le champ entier** : détecté jusqu'à ses bords depuis l'endroit où tu es, parcouru en allers-retours (couloirs parallèles au grand côté, en commençant par le coin le plus proche) |
-| **F7** | `/moisson ligne` | **tout droit devant toi** : dans la direction où tu regardes, jusqu'au bout de la rangée ; puis il se décale d'un couloir et revient à côté, et ainsi de suite jusqu'au bord du champ (réglage « ligne de retour » : un seul aller sinon) |
+| **F7** | `/moisson ligne` | **la rangée sous tes pieds, comme à la main** : dans la direction où tu regardes, il la casse à l'aller (houe), la resème au retour sur la même rangée en trottant, puis passe à la rangée voisine d'un pas de côté, jusqu'au bord du champ (réglage « une rangée à la fois » ; sinon l'ancien mode : une bande de 5, aller puis retour à côté) |
 
 La même touche, ou `/moisson stop`, arrête. Les touches se changent dans Options → Controls → Key Binds →
 Moisson (jamais une touche morte comme ^ en AZERTY : la méthode de saisie l'avale et le jeu ne la voit
 pas).
 
-Dans un couloir, il **parcourt la rangée du regard** : la tête va de la plante à faire à la suivante, celle
+**La rangée comme à la main (F7)** reprend le geste d'un joueur relevé sur un enregistrement Rewind : 94
+cultures d'une rangée cassées à l'aller (8 par seconde, sans rien semer), resemées au retour (5 par seconde),
+soit environ 2,9 par seconde. Le mod fait pareil : regard fixe un peu devant soi (34–42° à l'aller, 42–50°
+au retour, qui change de temps en temps), la marche amène chaque case sous le viseur, un clic régulier (2 à
+4 ticks, un peu plus vif pour semer). Il ne vise exprès qu'une case ratée, et ne s'arrête que pour elle. Au
+bout, il se retourne sans s'arrêter (la case du demi-tour est semée en se retournant) ; revenu au départ, un
+pas de côté vers la rangée voisine (une rigole entre deux est sautée). Le long d'une rigole il marche debout,
+et ne s'accroupit que s'il dérive à moins de 15 cm du bord.
+
+Dans un couloir (F8), il **parcourt la rangée du regard** : la tête va de la plante à faire à la suivante, celle
 que le viseur atteint le plus vite (plutôt près de lui), sans balayer le vide, et il clique sur ce
 qui passe sous le viseur : plante mûre cassée à la houe, case vide resemée de la main gauche, par
 rafales de 4 à 7 clics par seconde comme un clic tenu. Il avance dans l'axe du couloir (en pas de côté
@@ -248,7 +257,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 25 scénarios, joués avec les gestes humains et les allers-retours par défaut :
+  - 26 scénarios, joués avec les gestes humains et les allers-retours par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
@@ -259,29 +268,33 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
        main secondaire, il avance le long du couloir (au moins 4 blocs en 15 s), tout récolté et resemé ;
     4. rangée de 100 blés le long d'une rigole, rayon 50, filmable (`MOISSON_VIDEO=1`) : 100 récoltes,
        100 semis, tout ramassé en 1 min 57 de jeu, 0,18 ms par tick ;
-    5. ligne droite (F7) dans une bande de 5 × 30 : jusqu'au bout puis arrêt, la rangée voisine intacte ;
-    6. ligne droite avec retour automatique (`/moisson ligne`) sur un champ de 30 × 13 : aller, décalage,
+    5. ligne droite, ancien mode (bande de 5 × 30) : jusqu'au bout puis arrêt, la rangée voisine intacte ;
+    6. ligne droite, ancien mode avec retour automatique, sur un champ de 30 × 13 : aller, décalage,
        retour à côté, jusqu'au bord ;
-    7. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
-    8. verrues du Nether, avec l'arrêt « tout est récolté » ;
-    9. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
-    10. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
-    11. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
-    12. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
-    13. poudre d'os ;
-    14. barre rapide pleine, graines au fond de l'inventaire ;
-    15. aucune graine : arrêt GRAINES ;
-    16. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    17. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
-    18. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    19. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
+    7. **rangée comme à la main** (F7, par défaut) : 4 rangées de 30 blés, une rigole au milieu ; chaque
+       rangée cassée à l'aller et resemée au retour, la rigole sautée, tout à la houe, tout ramassé, terre
+       intacte, en 64 s (13 à 18 s par rangée), aucune visée ratée, caméra douce (un seul tick à plus de 6°
+       de changement de vitesse) ;
+    8. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    9. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    10. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    11. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    12. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    13. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    14. poudre d'os ;
+    15. barre rapide pleine, graines au fond de l'inventaire ;
+    16. aucune graine : arrêt GRAINES ;
+    17. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    18. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    19. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    20. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
         terre ni oubliée dans le monde ;
-    20. journal des sessions et état pour le widget ;
-    21. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
-    22. écran de réglages par `/moisson reglages` et par Mod Menu ;
-    23. inventaire plein sans shulker : arrêt INVENTAIRE ;
-    24. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
-    25. `/moisson go` et `/moisson stop` sans la touche.
+    21. journal des sessions et état pour le widget ;
+    22. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
+    23. écran de réglages par `/moisson reglages` et par Mod Menu ;
+    24. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    25. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
+    26. `/moisson go` et `/moisson stop` sans la touche.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)

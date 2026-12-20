@@ -108,6 +108,8 @@
 	"moisson.ligne.rien": "Moisson : pas de champ devant toi",
 	"moisson.config.ligneRetour": "Ligne droite : revenir par la ligne d'à côté",
 	"moisson.config.ligneRetour.aide": "Au bout de la ligne (F7), il se décale d'un couloir et revient, et ainsi de suite jusqu'au bord du champ. Sinon : un seul aller.",
+	"moisson.config.rangee": "Ligne droite : une rangée à la fois",
+	"moisson.config.rangee.aide": "Comme à la main : il casse la rangée à l'aller, la resème au retour sur la même rangée (en trottant un peu), puis passe à la voisine d'un pas de côté. Sinon : une bande large d'un couloir.",
 	"moisson.config.balayage": "Balayer la rangée",
 	"moisson.config.balayage.aide": "Dans un couloir, le regard balaie la rangée et il clique sur ce qui passe sous le viseur (comme un clic tenu), au lieu de viser chaque plante. Bien plus rapide."
 }

@@ -101,6 +101,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("allers", this::allersRetours);
 			scenario("droite", this::ligneDroite);
 			scenario("droiteretour", this::ligneAllerRetour);
+			scenario("rangee", this::rangeeCommeALaMain);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -396,6 +397,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
 		ctx.waitTicks(10);
 		MoissonClient.config().ligneRetour = false;
+		MoissonClient.config().rangee = false;
 		try {
 			ctx.getInput().pressKey(MoissonClient.ligneKey());
 			ctx.waitTicks(5);
@@ -409,6 +411,7 @@ public class MoissonGameTest implements FabricClientGameTest {
 			xLePlusLoin = plusLoin[0];
 		} finally {
 			MoissonClient.config().ligneRetour = true;
+			MoissonClient.config().rangee = true;
 		}
 		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
 		check(toutesJeunes(bande, Blocks.WHEAT), "bande pas resemée : " + bande.stream().filter(pos -> age(pos) != 0).count());
@@ -437,15 +440,66 @@ public class MoissonGameTest implements FabricClientGameTest {
 		preparer(ox - 16, 0, "iron_hoe");
 		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
 		ctx.waitTicks(10);
-		ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson ligne"));
-		attendre(() -> session().isActive(), 40, "démarrage de la ligne");
-		attendre(() -> !session().isActive(), 24000, "fin des allers-retours",
-				() -> "lignes " + session().lignesFaites() + ", pas resemé " + champ.stream().filter(pos -> age(pos) != 0).count());
+		MoissonClient.config().rangee = false;
+		try {
+			ctx.runOnClient(mc -> mc.getConnection().sendCommand("moisson ligne"));
+			attendre(() -> session().isActive(), 40, "démarrage de la ligne");
+			attendre(() -> !session().isActive(), 24000, "fin des allers-retours",
+					() -> "lignes " + session().lignesFaites() + ", pas resemé " + champ.stream().filter(pos -> age(pos) != 0).count());
+		} finally {
+			MoissonClient.config().rangee = true;
+		}
 		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
 		check(session().lignesFaites() >= 3, "seulement " + session().lignesFaites() + " lignes");
 		check(toutesJeunes(champ, Blocks.WHEAT), "champ pas resemé : " + champ.stream().filter(pos -> age(pos) != 0).count());
 		check(terreIntacte(ox - 14, ox + 15, -2, 10, 30 * 13), "terre labourée écrasée");
 		MoissonClient.LOGGER.info("[test] OK ligne aller-retour ({} lignes, {} récoltes)", session().lignesFaites(), session().recoltes());
+	}
+
+	/**
+	 * Rangée comme à la main (F7, réglage par défaut) : 4 rangées de 30 blés, une rigole au milieu. Chaque
+	 * rangée est cassée à l'aller, resemée au retour, puis on passe à la voisine (la rigole sautée) ; tout est
+	 * récolté, resemé et ramassé, à la houe, sans écraser la terre, et la caméra reste douce.
+	 */
+	private void rangeeCommeALaMain() {
+		int ox = 1100;
+		terrain(ox, 18);
+		cmd(String.format("fill %d %d 0 %d %d 4 farmland[moisture=7]", ox - 14, SOL, ox + 15, SOL));
+		cmd(String.format("fill %d %d 2 %d %d 2 water", ox - 14, SOL, ox + 15, SOL));
+		List<BlockPos> champ = new ArrayList<>();
+		for (int z : new int[] {0, 1, 3, 4}) {
+			cmd(String.format("fill %d %d %d %d %d %d wheat[age=7]", ox - 14, PIEDS, z, ox + 15, PIEDS, z));
+			for (int x = ox - 14; x <= ox + 15; x++) {
+				champ.add(new BlockPos(x, PIEDS, z));
+			}
+		}
+		preparer(ox - 16, 0, "iron_hoe");
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 15.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.getInput().pressKey(MoissonClient.ligneKey());
+		ctx.waitTicks(5);
+		check(session().isActive() && session().ligneDroite(), "la rangée ne s'est pas lancée (" + session().derniereRaison() + ")");
+		Camera camera = new Camera();
+		boolean fini = false;
+		for (int t = 0; t < 20000 && !fini; t++) {
+			ctx.waitTicks(1);
+			camera.mesurer(ctx.computeOnClient(mc -> new float[] {mc.player.getYRot(), mc.player.getXRot()}));
+			if (t % 20 == 0) {
+				fini = !session().isActive();
+			}
+		}
+		MoissonClient.LOGGER.info("[test] rangée : {} récoltes, {} replantées, {} rangées, {} houe ; caméra : {}, {} visées ratées",
+				session().recoltes(), session().replantees(), session().lignesFaites(), session().recoltesHoue(), camera, session().viseesRatees());
+		check(fini, "pas fini : " + session().etat() + ", pas resemé " + champ.stream().filter(pos -> age(pos) != 0).count());
+		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
+		check(session().lignesFaites() == 4, session().lignesFaites() + " rangées au lieu de 4");
+		check(toutesJeunes(champ, Blocks.WHEAT), "pas resemé : " + champ.stream().filter(pos -> age(pos) != 0)
+				.map(pos -> pos.toShortString() + " " + bloc(pos) + " sur " + bloc(pos.below())).toList());
+		check(terreIntacte(ox - 14, ox + 15, 0, 4, 30 * 5 - 30), "terre labourée écrasée");
+		check(session().recoltesHoue() >= session().recoltes() - 2, "houe : " + session().recoltesHoue() + " sur " + session().recoltes());
+		check(camera.sautMax <= MoissonClient.config().vitesseRegard + 0.5f, "saut de caméra de " + camera.sautMax + "°");
+		attendre(() -> solPropre(ox, 18), 200, "blé ramassé");
+		MoissonClient.LOGGER.info("[test] OK rangée comme à la main ({} s)", camera.ticks / 20);
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */

@@ -26,6 +26,11 @@ public final class MoissonConfig {
 	 */
 	public boolean ligneRetour = true;
 	/**
+	 * Ligne droite (F7) comme à la main : une rangée à la fois, cassée à l'aller, resemée au retour sur la
+	 * même rangée, puis la voisine. Sinon : une bande de la largeur d'un couloir, aller puis retour à côté.
+	 */
+	public boolean rangee = true;
+	/**
 	 * Dans un couloir, balayer la rangée du regard et cliquer sur ce qui passe sous le viseur (comme un
 	 * joueur, clic tenu), au lieu de viser chaque plante une à une. Bien plus rapide.
 	 */

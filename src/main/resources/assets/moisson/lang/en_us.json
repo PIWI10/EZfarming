@@ -108,6 +108,8 @@
 	"moisson.ligne.rien": "Moisson: no field ahead of you",
 	"moisson.config.ligneRetour": "Straight line: come back along the next row",
 	"moisson.config.ligneRetour.aide": "At the end of the line (F7), it moves over by one lane and comes back, and so on to the edge of the field. Otherwise: one way only.",
+	"moisson.config.rangee": "Straight line: one row at a time",
+	"moisson.config.rangee.aide": "Like by hand: it breaks the row on the way out, replants it on the way back along the same row (at a light jog), then side-steps to the next one. Otherwise: a band one lane wide.",
 	"moisson.config.balayage": "Sweep the row",
 	"moisson.config.balayage.aide": "In a lane, the view sweeps the row and it clicks whatever passes under the crosshair (like holding the button), instead of aiming at each plant. Much faster."
 }

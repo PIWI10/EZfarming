@@ -26,6 +26,8 @@ final class EcranReglages {
 				.setTooltip(t("allersRetours.aide")).setSaveConsumer(v -> c.allersRetours = v).build());
 		parcours.addEntry(e.startBooleanToggle(t("balayage"), c.balayage).setDefaultValue(d.balayage)
 				.setTooltip(t("balayage.aide")).setSaveConsumer(v -> c.balayage = v).build());
+		parcours.addEntry(e.startBooleanToggle(t("rangee"), c.rangee).setDefaultValue(d.rangee)
+				.setTooltip(t("rangee.aide")).setSaveConsumer(v -> c.rangee = v).build());
 		parcours.addEntry(e.startBooleanToggle(t("ligneRetour"), c.ligneRetour).setDefaultValue(d.ligneRetour)
 				.setTooltip(t("ligneRetour.aide")).setSaveConsumer(v -> c.ligneRetour = v).build());
 		parcours.addEntry(e.startIntSlider(t("ecartCouloirs"), c.ecartCouloirs, 3, 7).setDefaultValue(d.ecartCouloirs)
