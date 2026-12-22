@@ -66,9 +66,9 @@ EZfarming n'envoie que des paquets ordinaires de joueur : casser, cliquer, march
 | Test en jeu | Résultat |
 |---|---|
 | Rangée comme à la main : 4 × 30 blés et une rigole | 120 / 120 cassés à la houe et resemés en **62 s**, aucune visée ratée |
-| Champ en longueur, 150 blés, en allers-retours | **1 min 50 à 2 min 30**, 0 à 3 visées ratées |
+| Champ en longueur, 150 blés, en allers-retours | **1 min 55 à 2 min 45**, 0 à 7 visées ratées |
 | Grande ferme 15 × 15, 212 plantes | environ **3 min**, terre labourée intacte |
-| Coût | **0,14 à 0,22 ms** par tick en moyenne |
+| Coût | **0,2 à 0,4 ms** par tick en moyenne |
 
 ![Le panneau EZfarming pendant la récolte du blé](docs/captures/hud-26.3.png)
 
@@ -363,8 +363,8 @@ fois sur chaque version.
 - Le champ en longueur en allers-retours : 150 récoltes, 150 semis, en 1 min 55 à 2 min 45, 0 à 7 visées ratées.
 - La caméra : jamais plus de 25° par tick ; il reste 5 à 15 ticks par champ où sa vitesse change de plus de 6°.
 - Un champ de 121 × 121 : 0,8 à 1 ms par tick en moyenne, 14 ms au pire.
-- La rangée de 100 : 100 récoltes, 99 à 100 semis, environ 5 min.
-- Le coût : 0,14 à 0,22 ms par tick en moyenne.
+- La rangée de 100 : 100 récoltes, 100 semis, en 2 min 30 à 3 min 15.
+- Le coût : 0,2 à 0,4 ms par tick en moyenne sur les champs ordinaires.
 - Le rangement en plein champ : la shulker n'est jamais posée sur la terre labourée, donc il marche jusqu'au
   bord le plus proche, la pose où il voit vraiment le sol (le blé mûr le cache), puis revient où il en
   était. Une pose ratée est réessayée, trois fois au plus. Si le sac s'est rempli entre-temps, la shulker
