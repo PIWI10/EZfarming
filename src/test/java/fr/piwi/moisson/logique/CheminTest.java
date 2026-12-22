@@ -181,4 +181,49 @@ class CheminTest {
 		}
 		assertTrue(trouves > 100, "trop peu de chemins trouvés : " + trouves);
 	}
+
+	/** Vers un point connu, la recherche dirigée donne un chemin aussi court que la recherche complète. */
+	@Test
+	void recherchesDirigeeEtCompleteDonnentLaMemeLongueur() {
+		Random r = new Random(11);
+		for (int essai = 0; essai < 200; essai++) {
+			String[] lignes = new String[12];
+			for (int z = 0; z < 12; z++) {
+				StringBuilder b = new StringBuilder();
+				for (int x = 0; x < 12; x++) {
+					b.append(r.nextInt(4) == 0 ? '#' : '.');
+				}
+				lignes[z] = b.toString();
+			}
+			Plan p = new Plan(lignes);
+			Chemin.Case depart = new Chemin.Case(0, 0, 0);
+			Chemin.Case but = new Chemin.Case(11, 0, 11);
+			List<Chemin.Case> complet = Chemin.trouver(p, depart, but::equals, 1000);
+			List<Chemin.Case> dirige = Chemin.trouverVers(p, depart, 11.5, 11.5, 0.1, 1000);
+			assertEquals(complet == null, dirige == null, "essai " + essai);
+			if (complet != null) {
+				assertEquals(cout(depart, complet), cout(depart, dirige), "essai " + essai);
+			}
+		}
+	}
+
+	private static int cout(Chemin.Case de, List<Chemin.Case> chemin) {
+		int total = 0;
+		for (Chemin.Case c : chemin) {
+			total += c.x() != de.x() && c.z() != de.z() ? Chemin.DIAGONALE : Chemin.PAS;
+			de = c;
+		}
+		return total;
+	}
+
+	/** Traverser 150 blocs de champ : la recherche complète s'arrête à sa limite, la dirigée arrive. */
+	@Test
+	void traverseUnGrandChamp() {
+		String[] lignes = new String[150];
+		java.util.Arrays.fill(lignes, "f".repeat(150));
+		Plan p = new Plan(lignes);
+		Chemin.Case depart = new Chemin.Case(75, 0, 75);
+		assertNull(Chemin.trouver(p, depart, c -> c.x() == 0 && c.z() == 0, 8000));
+		assertNotNull(Chemin.trouverVers(p, depart, 0.5, 0.5, 0.1, 8000));
+	}
 }

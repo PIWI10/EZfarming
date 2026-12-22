@@ -22,6 +22,8 @@ public final class Dechargement {
 		/** Encore de la récolte à mettre dans la shulker, et de la place pour elle. */
 		public boolean resteATransferer;
 		public boolean shulkerRamassee;
+		/** Une case libre dans l'inventaire pour reprendre la shulker. */
+		public boolean placeLibre = true;
 	}
 
 	static final int MAX_PRENDRE = 20;
@@ -109,6 +111,12 @@ public final class Dechargement {
 					etape = Etape.RAMASSER;
 					ticks = 0;
 					return Ordre.RIEN;
+				}
+				if (!v.placeLibre) {
+					// Cassée maintenant, elle ne rentrerait pas dans l'inventaire et disparaîtrait au bout de cinq
+					// minutes avec tout ce qu'elle contient. Posée, elle ne craint rien : on la laisse.
+					echecA = Etape.CASSER;
+					return finir(Etape.ECHEC);
 				}
 				if (ticks > MAX_CASSER) {
 					if (echecA == null) {

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * Recherche de chemin à pied dans la ferme, sans rien savoir de Minecraft : le terrain dit où l'on peut
@@ -62,6 +63,25 @@ public final class Chemin {
 	 * vide si le départ est déjà un but, null s'il n'y en a pas en moins de {@code limite} cases explorées.
 	 */
 	public static List<Case> trouver(Terrain terrain, Case depart, Predicate<Case> but, int limite) {
+		return trouver(terrain, depart, but, c -> 0, limite);
+	}
+
+	/**
+	 * Vers un seul point, connu : la recherche part dans sa direction (A*) au lieu de s'étendre tout autour.
+	 * Un champ de 100 blocs se traverse en explorant une fraction des cases. {@code rayon} : on est arrivé à
+	 * cette distance (en blocs) du centre de la case.
+	 */
+	public static List<Case> trouverVers(Terrain terrain, Case depart, double x, double z, double rayon, int limite) {
+		return trouver(terrain, depart, c -> Math.hypot(c.x + 0.5 - x, c.z + 0.5 - z) <= rayon, c -> {
+			// Jamais plus que le vrai coût (sinon le chemin ne serait plus le plus court) : distance en pas
+			// droits et diagonaux, moins le rayon d'arrivée.
+			double dx = Math.max(0, Math.abs(c.x + 0.5 - x) - rayon);
+			double dz = Math.max(0, Math.abs(c.z + 0.5 - z) - rayon);
+			return (int) (PAS * Math.max(dx, dz) + (DIAGONALE - PAS) * Math.min(dx, dz));
+		}, limite);
+	}
+
+	private static List<Case> trouver(Terrain terrain, Case depart, Predicate<Case> but, ToIntFunction<Case> reste, int limite) {
 		if (but.test(depart)) {
 			return List.of();
 		}
@@ -69,7 +89,7 @@ public final class Chemin {
 		Map<Case, Case> venantDe = new HashMap<>();
 		PriorityQueue<Noeud> file = new PriorityQueue<>();
 		cout.put(depart, 0);
-		file.add(new Noeud(depart, 0, 0));
+		file.add(new Noeud(depart, 0, reste.applyAsInt(depart), 0));
 		long ordre = 1;
 		int explores = 0;
 		while (!file.isEmpty()) {
@@ -88,7 +108,7 @@ public final class Chemin {
 				if (nouveau < cout.getOrDefault(pas.vers, Integer.MAX_VALUE)) {
 					cout.put(pas.vers, nouveau);
 					venantDe.put(pas.vers, n.c);
-					file.add(new Noeud(pas.vers, nouveau, ordre++));
+					file.add(new Noeud(pas.vers, nouveau, nouveau + reste.applyAsInt(pas.vers), ordre++));
 				}
 			}
 		}
@@ -185,10 +205,10 @@ public final class Chemin {
 	record Pas(Case vers, int cout) {
 	}
 
-	private record Noeud(Case c, int cout, long ordre) implements Comparable<Noeud> {
+	private record Noeud(Case c, int cout, int total, long ordre) implements Comparable<Noeud> {
 		@Override
 		public int compareTo(Noeud o) {
-			int parCout = Integer.compare(cout, o.cout);
+			int parCout = Integer.compare(total, o.total);
 			return parCout != 0 ? parCout : Long.compare(ordre, o.ordre);
 		}
 	}

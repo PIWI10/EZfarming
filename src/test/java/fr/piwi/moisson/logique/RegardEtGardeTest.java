@@ -72,4 +72,16 @@ class RegardEtGardeTest {
 		e.deplacement = 50;
 		assertNull(Garde.verifier(e, new Garde.Reglages(false, 0, 0, false)));
 	}
+
+	/** Le réglage « téléportation » ne couvre que les déplacements : un autre monde arrête toujours. */
+	@Test
+	void unAutreMondeArreteToujours() {
+		Garde.Etat e = new Garde.Etat();
+		e.vie = 20;
+		Garde.Reglages sans = new Garde.Reglages(false, 0, 0, false);
+		e.deplacement = 100;
+		org.junit.jupiter.api.Assertions.assertNull(Garde.verifier(e, sans));
+		e.mondeChange = true;
+		assertEquals(Raison.TELEPORTATION, Garde.verifier(e, sans));
+	}
 }

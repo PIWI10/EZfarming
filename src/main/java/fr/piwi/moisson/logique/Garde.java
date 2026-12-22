@@ -34,7 +34,8 @@ public final class Garde {
 		if (e.mort) {
 			return Raison.MORT;
 		}
-		if (r.arretTeleportation() && (e.mondeChange || e.deplacement > SAUT_TELEPORTATION)) {
+		// Un autre monde : toujours, quel que soit le réglage (la zone et les cibles n'y veulent plus rien dire).
+		if (e.mondeChange || r.arretTeleportation() && e.deplacement > SAUT_TELEPORTATION) {
 			return Raison.TELEPORTATION;
 		}
 		if (r.vieMin() > 0 && e.vie <= r.vieMin()) {

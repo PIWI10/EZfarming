@@ -13,6 +13,7 @@
 	"moisson.stop.graines": "EZfarming: no seeds left to replant, farm stopped (%s harvested, %s replanted)",
 	"moisson.stop.fini": "EZfarming: everything harvested (%s harvested, %s replanted)",
 	"moisson.config.recharge": "EZfarming: settings reloaded",
+	"moisson.config.illisible": "EZfarming: config/moisson.json cannot be read (typo?), previous settings kept",
 	"moisson.hud.titre": "EZfarming · %s",
 	"moisson.hud.recoltes": "Harvested: %s",
 	"moisson.hud.replantees": "Replanted: %s (%s to replant)",

@@ -34,6 +34,10 @@ public final class MoissonClient implements ClientModInitializer {
 		return config;
 	}
 
+	public static void remplacer(MoissonConfig nouvelle) {
+		config = nouvelle;
+	}
+
 	public static KeyMapping toggleKey() {
 		return toggleKey;
 	}
@@ -56,7 +60,7 @@ public final class MoissonClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		config = MoissonConfig.load();
+		config = MoissonConfig.load(null);
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("moisson", "main"));
 		// F8 : libre chez lui (lettres et chiffres pris, ) et = servent à sa macro de clic). Jamais une touche
@@ -84,10 +88,11 @@ public final class MoissonClient implements ClientModInitializer {
 				Perf.TICK.ajouter(System.nanoTime() - debut);
 			}
 			if (++ticks % VERIF_CONFIG == 0 && MoissonConfig.modifieDehors()) {
-				config = MoissonConfig.load();
-				LOGGER.info("config/moisson.json relu");
+				config = MoissonConfig.load(config);
+				boolean lu = !MoissonConfig.illisible();
+				LOGGER.info(lu ? "config/moisson.json relu" : "config/moisson.json pas relu");
 				if (mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable("moisson.config.recharge"));
+					mc.player.sendOverlayMessage(Component.translatable(lu ? "moisson.config.recharge" : "moisson.config.illisible"));
 				}
 			}
 		});

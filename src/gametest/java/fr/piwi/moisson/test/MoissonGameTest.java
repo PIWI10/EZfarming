@@ -104,6 +104,8 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("rangee", this::rangeeCommeALaMain);
 			scenario("rangeetrous", this::rangeeAvecTrous);
 			scenario("rangeeplein", this::rangeeInventairePlein);
+			scenario("rangeeobstacles", this::rangeeAvecObstacles);
+			scenario("rangeegraines", this::rangeeBonneGraine);
 			scenario("racines", this::racines);
 			scenario("verrues", this::verruesEtFin);
 			scenario("cacao", this::cacao);
@@ -118,6 +120,11 @@ public class MoissonGameTest implements FabricClientGameTest {
 			scenario("semisrefuse", this::semisRefuse);
 			scenario("plein", this::inventairePlein);
 			scenario("shulker", this::rangementShulker);
+			scenario("shulkerchamp", this::shulkerEnPleinChamp);
+			scenario("shulkersacplein", this::shulkerSansPlacePourLaReprendre);
+			scenario("outil", this::outilPresqueCasse);
+			scenario("chute", this::chuteDansLaRigole);
+			scenario("grandchamp", this::tresGrandChamp);
 			scenario("journal", this::journalEtEtat);
 			scenario("shulkercoupee", this::shulkerInterrompue);
 			scenario("reglages", this::ecranDeReglages);
@@ -577,6 +584,264 @@ public class MoissonGameTest implements FabricClientGameTest {
 		List<String> nues = rangee.stream().filter(pos -> bloc(pos).getBlock() != Blocks.WHEAT).map(BlockPos::toShortString).toList();
 		check(nues.isEmpty(), "cases cassées laissées sans semis : " + nues);
 		MoissonClient.LOGGER.info("[test] OK rangée inventaire plein");
+	}
+
+	/**
+	 * F7 sur un champ 9 × 9 plein d'obstacles : la source d'eau au milieu, un muret et un buisson de baies en
+	 * travers d'autres rangées. Il en fait le tour, finit chaque rangée, ne se pique pas et s'arrête au bord.
+	 */
+	private void rangeeAvecObstacles() {
+		int ox = 1340;
+		terrain(ox);
+		cmd(String.format("fill %d %d -4 %d %d 4 farmland[moisture=7]", ox - 4, SOL, ox + 4, SOL));
+		cmd(String.format("fill %d %d -4 %d %d 4 wheat[age=7]", ox - 4, PIEDS, ox + 4, PIEDS));
+		BlockPos muret = new BlockPos(ox - 1, PIEDS, 2);
+		BlockPos buisson = new BlockPos(ox + 1, PIEDS, -2);
+		setblock(new BlockPos(ox, PIEDS, 0), "air");
+		setblock(new BlockPos(ox, SOL, 0), "water");
+		setblock(muret, "cobblestone_wall");
+		setblock(buisson, "sweet_berry_bush[age=1]");
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 4; x <= ox + 4; x++) {
+			for (int z = -4; z <= 4; z++) {
+				BlockPos pos = new BlockPos(x, PIEDS, z);
+				if (!pos.equals(muret) && !pos.equals(buisson) && !(x == ox && z == 0)) {
+					ble.add(pos);
+				}
+			}
+		}
+		preparer(ox - 6, -4, "iron_hoe");
+		cmd("give @p wheat_seeds 16");
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d -3.5 -90 30", ox - 5.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.getInput().pressKey(MoissonClient.ligneKey());
+		ctx.waitTicks(5);
+		check(session().isActive(), "la rangée ne s'est pas lancée (" + session().derniereRaison() + ")");
+		attendre(() -> !session().isActive(), 6000, "fin des rangées avec obstacles", () -> "rangées " + session().lignesFaites() + ", blé " + etats(ble));
+		MoissonClient.LOGGER.info("[test] rangée avec obstacles : {} récoltes, {} replantées, {} rangées, arrêt {}",
+				session().recoltes(), session().replantees(), session().lignesFaites(), session().derniereRaison());
+		check(session().derniereRaison() == Raison.LIGNE, "arrêt " + session().derniereRaison() + " au lieu de LIGNE");
+		check(session().lignesFaites() == 9, session().lignesFaites() + " rangées au lieu de 9");
+		check(toutesJeunes(ble, Blocks.WHEAT), "pas resemé : " + ble.stream().filter(pos -> age(pos) != 0)
+				.map(pos -> pos.toShortString() + " " + bloc(pos) + " sur " + bloc(pos.below())).toList());
+		MoissonClient.LOGGER.info("[test] OK rangée avec obstacles");
+	}
+
+	/**
+	 * Une rangée de blé, puis une de jeunes carottes avec deux trous : les trous reçoivent des carottes, pas
+	 * le blé de la rangée d'avant. Avec « resemer » coupé, il ne sème rien.
+	 */
+	private void rangeeBonneGraine() {
+		int ox = 1380;
+		terrain(ox);
+		cmd(String.format("fill %d %d 0 %d %d 1 farmland[moisture=7]", ox - 4, SOL, ox + 4, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 wheat[age=7]", ox - 4, PIEDS, ox + 4, PIEDS));
+		cmd(String.format("fill %d %d 1 %d %d 1 carrots[age=1]", ox - 4, PIEDS, ox + 4, PIEDS));
+		List<BlockPos> trous = List.of(new BlockPos(ox - 2, PIEDS, 1), new BlockPos(ox + 2, PIEDS, 1));
+		trous.forEach(pos -> setblock(pos, "air"));
+		preparer(ox - 6, 0, "iron_hoe");
+		cmd("give @p wheat_seeds 32");
+		cmd("give @p carrot 16");
+		cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 0.5 -90 30", ox - 5.5, PIEDS));
+		ctx.waitTicks(10);
+		ctx.getInput().pressKey(MoissonClient.ligneKey());
+		ctx.waitTicks(5);
+		attendre(() -> !session().isActive(), 4000, "fin des deux rangées");
+		check(trous.stream().allMatch(pos -> bloc(pos).getBlock() == Blocks.CARROTS), "trous : " + trous.stream().map(this::bloc).toList());
+
+		setblock(trous.getFirst(), "air");
+		MoissonClient.config().replanter = false;
+		try {
+			cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %d 1.5 -90 30", ox - 5.5, PIEDS));
+			ctx.waitTicks(10);
+			ctx.getInput().pressKey(MoissonClient.ligneKey());
+			ctx.waitTicks(5);
+			attendre(() -> !session().isActive(), 4000, "fin de la rangée sans semis");
+		} finally {
+			MoissonClient.config().replanter = true;
+		}
+		check(bloc(trous.getFirst()).isAir(), "semé alors que « resemer » est coupé");
+		MoissonClient.LOGGER.info("[test] OK rangée, bonne graine");
+	}
+
+	/**
+	 * F8 au milieu d'un champ de terre labourée 13 × 13, sac presque plein, la shulker au fond du sac : il va
+	 * poser la shulker au bord du champ, revient, finit le champ, et la houe est de retour dans la barre.
+	 */
+	private void shulkerEnPleinChamp() {
+		int ox = 1420;
+		terrain(ox);
+		cmd(String.format("fill %d %d -6 %d %d 6 farmland[moisture=7]", ox - 6, SOL, ox + 6, SOL));
+		cmd(String.format("fill %d %d -6 %d %d 6 wheat[age=7]", ox - 6, PIEDS, ox + 6, PIEDS));
+		List<BlockPos> ble = new ArrayList<>();
+		for (int x = ox - 6; x <= ox + 6; x++) {
+			for (int z = -6; z <= 6; z++) {
+				ble.add(new BlockPos(x, PIEDS, z));
+			}
+		}
+		preparer(ox, 0, "iron_hoe");
+		for (int i = 1; i < 9; i++) {
+			cmd("item replace entity @a hotbar." + i + " with stone 64");
+		}
+		// Trois cases libres : elles se remplissent vite, plusieurs rangements de suite.
+		for (int i = 0; i < 23; i++) {
+			cmd("item replace entity @a inventory." + i + " with stone 64");
+		}
+		cmd("item replace entity @a inventory.25 with shulker_box");
+		ctx.waitTicks(10);
+		activer();
+		attendre(() -> (toutesJeunes(ble, Blocks.WHEAT) && session().shulkersRemplis() >= 1) || !session().isActive(), 14000, "champ fini avec rangement",
+				() -> "shulkers " + session().shulkersRemplis() + ", pas resemé " + ble.stream().filter(pos -> age(pos) != 0).count());
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		check(session().shulkersRemplis() >= 1, "rien rangé");
+		check(compterServeur("shulker_box") == 1, "shulkers dans l'inventaire : " + compterServeur("shulker_box"));
+		check(terreIntacte(ox - 6, ox + 6, -6, 6, 169), "terre labourée écrasée (ou shulker posée dessus)");
+		boolean houe = server.computeOnServer(srv -> {
+			Inventory inv = joueur(srv).getInventory();
+			for (int i = 0; i < 9; i++) {
+				if (inv.getItem(i).is(item("iron_hoe"))) {
+					return true;
+				}
+			}
+			return false;
+		});
+		check(houe, "la houe n'est pas revenue dans la barre rapide");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK shulker en plein champ ({} rangements)", session().shulkersRemplis());
+	}
+
+	/** Le sac se remplit pendant que la shulker est posée : elle reste posée (à l'abri), et le message dit où. */
+	private void shulkerSansPlacePourLaReprendre() {
+		int ox = 1460;
+		terrain(ox);
+		cmd(String.format("fill %d %d -1 %d %d 1 farmland[moisture=7]", ox - 1, SOL, ox + 1, SOL));
+		cmd(String.format("fill %d %d -1 %d %d 1 wheat[age=7]", ox - 1, PIEDS, ox + 1, PIEDS));
+		preparer(ox, 3, "shulker_box");
+		cmd("give @p stone " + 64 * 33);
+		ctx.waitTicks(10);
+		activer();
+		java.util.function.BooleanSupplier posee = () -> server.computeOnServer(srv -> {
+			for (BlockPos pos : BlockPos.betweenClosed(ox - 5, PIEDS, -5, ox + 5, PIEDS + 1, 6)) {
+				if (srv.overworld().getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
+					return true;
+				}
+			}
+			return false;
+		});
+		boolean vue = false;
+		boolean ouvert = false;
+		boolean rempli = false;
+		for (int t = 0; t < 4800 && session().isActive(); t++) {
+			ctx.waitTicks(1);
+			vue |= posee.getAsBoolean();
+			ouvert |= ctx.computeOnClient(mc -> mc.player.containerMenu != mc.player.inventoryMenu);
+			if (ouvert && !rempli && ctx.computeOnClient(mc -> mc.player.containerMenu == mc.player.inventoryMenu)) {
+				// La shulker est refermée ; juste avant qu'elle soit cassée, le butin d'à côté remplit le sac.
+				rempli = true;
+				// (Au tick même de la fermeture, le jeu perdrait la mise à jour de la case.)
+				ctx.waitTicks(5);
+				cmd("give @a cobblestone 640");
+			}
+		}
+		check(vue, "la shulker n'a jamais été posée");
+		check(session().derniereRaison() == Raison.SHULKER, "arrêt " + session().derniereRaison() + " au lieu de SHULKER");
+		check(posee.getAsBoolean(), "la shulker n'est plus posée");
+		check(session().detailArret() != null, "le message ne dit pas où est la shulker");
+		cmd(String.format("fill %d %d -5 %d %d 6 air replace shulker_box", ox - 5, PIEDS, ox + 5, PIEDS + 1));
+		MoissonClient.LOGGER.info("[test] OK shulker laissée posée, sac plein");
+	}
+
+	/** Une hache à trois points de la casse en main : le melon est cueilli sans elle. */
+	private void outilPresqueCasse() {
+		int ox = 1500;
+		terrain(ox);
+		BlockPos melon = new BlockPos(ox + 1, PIEDS, 0);
+		setblock(new BlockPos(ox + 1, SOL, 0), "dirt");
+		setblock(melon, "melon");
+		setblock(new BlockPos(ox, SOL, 0), "farmland[moisture=7]");
+		setblock(new BlockPos(ox, PIEDS, 0), "attached_melon_stem[facing=east]");
+		preparer(ox - 2, -2, "iron_axe[damage=247]");
+		activer();
+		attendre(() -> bloc(melon).isAir() || !session().isActive(), 2400, "melon cueilli");
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		int usure = server.computeOnServer(srv -> joueur(srv).getInventory().getItem(0).getDamageValue());
+		check(compterServeur("iron_axe") == 1 && usure == 247, "la hache presque cassée a servi (usure " + usure + ")");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK outil presque cassé épargné");
+	}
+
+	/**
+	 * Poussé quinze fois dans la rigole pendant les allers-retours : il en ressort chaque fois en quelques
+	 * secondes et sans écraser une seule case de terre labourée.
+	 */
+	private void chuteDansLaRigole() {
+		int ox = 1540;
+		terrain(ox, 14);
+		cmd(String.format("fill %d %d -3 %d %d 3 farmland[moisture=7]", ox - 10, SOL, ox + 10, SOL));
+		cmd(String.format("fill %d %d 0 %d %d 0 water", ox - 10, SOL, ox + 10, SOL));
+		cmd(String.format("fill %d %d -3 %d %d 3 wheat[age=7]", ox - 10, PIEDS, ox + 10, PIEDS));
+		cmd(String.format("fill %d %d 0 %d %d 0 air", ox - 10, PIEDS, ox + 10, PIEDS));
+		preparer(ox - 12, -3, "iron_hoe");
+		cmd("give @p wheat_seeds 64");
+		MoissonClient.config().arretTeleportation = false;
+		int pire = 0;
+		try {
+			activer();
+			for (int i = 0; i < 15; i++) {
+				ctx.waitTicks(30);
+				cmd(String.format(java.util.Locale.ROOT, "tp @a %.1f %.1f 0.5", ox - 7 + i + 0.5, SOL + 0.2));
+				ctx.waitTicks(3);
+				int t = 0;
+				while (ctx.computeOnClient(mc -> mc.player.getY() < PIEDS - 0.2) && t < 200) {
+					ctx.waitTicks(1);
+					t++;
+				}
+				check(t < 200, "resté dans la rigole en " + (ox - 7 + i));
+				check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+				pire = Math.max(pire, t);
+			}
+		} finally {
+			MoissonClient.config().arretTeleportation = true;
+		}
+		check(terreIntacte(ox - 10, ox + 10, -3, 3, 21 * 6), "terre labourée écrasée en sortant de l'eau");
+		desactiver();
+		MoissonClient.LOGGER.info("[test] OK quinze chutes dans la rigole (sortie en {} ticks au pire), terre intacte", pire);
+	}
+
+	/**
+	 * F8 au centre d'un champ de 121 × 121 (14 641 plantes) : le champ est détecté en entier, il rejoint le
+	 * premier couloir au coin, à 85 blocs, et aucun tick ne fait sauter une image.
+	 */
+	private void tresGrandChamp() {
+		int ox = 1700;
+		int d = 60;
+		cmd(String.format("forceload add %d %d %d %d", ox - d - 4, -d - 4, ox + d + 4, d + 4));
+		for (int y : new int[] {SOL - 1, SOL}) {
+			cmd(String.format("fill %d %d %d %d %d %d stone", ox - d - 4, y, -d - 4, ox + d + 4, y, d + 4));
+		}
+		for (int y = PIEDS; y <= PIEDS + 3; y++) {
+			cmd(String.format("fill %d %d %d %d %d %d air", ox - d - 4, y, -d - 4, ox + d + 4, y, d + 4));
+		}
+		cmd(String.format("fill %d %d %d %d %d %d farmland[moisture=7]", ox - d, SOL, -d, ox + d, SOL, d));
+		cmd(String.format("fill %d %d %d %d %d %d wheat[age=7]", ox - d, PIEDS, -d, ox + d, PIEDS, d));
+		preparer(ox, 0, "iron_hoe");
+		// Tout le champ doit être chargé chez le client avant d'activer.
+		attendre(() -> ctx.computeOnClient(mc -> mc.level.getBlockState(new BlockPos(ox - d, PIEDS, -d)).getBlock() == Blocks.WHEAT
+				&& mc.level.getBlockState(new BlockPos(ox + d, PIEDS, d)).getBlock() == Blocks.WHEAT), 1200, "champ chargé");
+		activer();
+		Perf.TICK.remettreAZero();
+		attendre(() -> session().recoltes() >= 20 || !session().isActive(), 3000, "premier couloir d'un très grand champ");
+		check(session().isActive(), "coupée (" + session().derniereRaison() + ")");
+		double[] depart = ctx.computeOnClient(mc -> new double[] {Math.abs(mc.player.getX() - ox), Math.abs(mc.player.getZ())});
+		MoissonClient.LOGGER.info("[test] très grand champ : {} couloirs, à {} × {} blocs du centre, {} ms par tick (max {} ms)",
+				session().couloirs(), Math.round(depart[0]), Math.round(depart[1]), Perf.TICK.moyenneMs(), Perf.TICK.maxMs());
+		check(Math.max(depart[0], depart[1]) > 45, "il n'a pas rejoint le premier couloir");
+		check(session().passage() <= 2, "des couloirs ont été sautés (point " + session().passage() + ")");
+		check(Perf.TICK.moyenneMs() < 4, "tick trop cher : " + Perf.TICK.moyenneMs() + " ms");
+		check(Perf.TICK.maxMs() < 60, "un tick de " + Perf.TICK.maxMs() + " ms");
+		desactiver();
+		cmd(String.format("forceload remove %d %d %d %d", ox - d - 4, -d - 4, ox + d + 4, d + 4));
+		MoissonClient.LOGGER.info("[test] OK très grand champ");
 	}
 
 	/** Carottes, pommes de terre, betteraves : chacune resemée avec la sienne. */

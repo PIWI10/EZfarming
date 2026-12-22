@@ -9,7 +9,7 @@
 
 <p align="center">
   F7 : une rangée comme à la main (cassée à l'aller, resemée au retour). F8 : le champ entier en allers-retours.<br>
-  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 28 scénarios.<br>
+  À la houe, avec des gestes de joueur. Minecraft 26.3 et 26.1.2, Fabric. Testé en jeu sur 35 scénarios.<br>
   Widget de barre Omarchy : <a href="https://github.com/PIWI10/omarchy-ezfarming-glass">EZfarming Glass</a>.
 </p>
 
@@ -44,7 +44,7 @@
 
 Mod Fabric pour Minecraft **26.3** et **26.1.2**. Une touche, et ton personnage fait ton champ à ta place :
 il récolte à la houe, resème et ramasse, avec des gestes de joueur. Le serveur n'a besoin d'aucun mod :
-EZfarming envoie exactement les paquets d'un joueur qui casse et clique à la main.
+EZfarming n'envoie que des paquets ordinaires de joueur : casser, cliquer, marcher, changer de case.
 
 ### Trois façons de récolter
 
@@ -60,7 +60,7 @@ EZfarming envoie exactement les paquets d'un joueur qui casse et clique à la ma
   l'eau, ne saute jamais sur la terre labourée et ramasse ce qui tombe.
 - **Des gestes de joueur.** La caméra accélère puis freine (jamais plus de 25° par tick, aucun à-coup), au
   pas exact d'une vraie souris. Il clique là où le viseur touche vraiment, avec un rythme qui varie.
-- **Mesuré, pas promis.** 28 scénarios joués à chaque version par un vrai client contre un serveur vanilla
+- **Mesuré, pas promis.** 35 scénarios joués à chaque version par un vrai client contre un serveur vanilla
   sans aucun mod, sur 26.1.2 et 26.3 :
 
 | Test en jeu | Résultat |
@@ -95,7 +95,8 @@ EZfarming envoie exactement les paquets d'un joueur qui casse et clique à la ma
   - Le chemin contourne l'eau d'irrigation ; il s'accroupit dès qu'il marche au bord d'une rigole ou
     d'un trou, quel que soit ce qu'il fait, donc il ne tombe pas dedans.
   - Un couloir qui tomberait sur une rigole est décalé d'un bloc vers la rangée praticable voisine.
-  - Il ne saute jamais **sur** de la terre labourée, ce qui l'écraserait.
+  - Il ne saute jamais **sur** de la terre labourée, ce qui l'écraserait. S'il tombe quand même dans une
+    rigole, il en sort avant toute autre chose, en se hissant sur le bord sans sauter dessus.
   - Il évite les cactus et les buissons de baies, qui piquent.
 - **En continu** : une fois tout récolté, il revient à son point de départ et attend la repousse. Il
   récolte de nouveau sans que tu aies à le réactiver.
@@ -206,6 +207,7 @@ Commandes (côté client, le serveur ne les voit pas) :
 | `/ezfarming reglages` | écran de réglages (Cloth Config) |
 | `/ezfarming rayon <2-64>` | taille de la zone, à la prochaine activation (50 pour une rangée de 100 : place-toi au milieu) |
 | `/ezfarming hud [on\|off]` | afficher ou masquer le panneau |
+| `/ezfarming trace` | journal détaillé dans `latest.log` (étapes, cases laissées, ticks lents), pour comprendre un souci |
 | `/ezfarming perf` | ce que coûte le mod, en ms par tick et par image |
 
 Pour faire tourner la ferme en arrière-plan : **F3 + P** en jeu, sinon le jeu se met en pause dès qu'il
@@ -231,17 +233,22 @@ récolte par objet.
 ## Réglages
 
 Dans `config/moisson.json` (`~/.minecraft/config/moisson.json` avec Lunar). Le fichier est relu tout
-seul quand tu l'enregistres.
+seul quand tu l'enregistres. Une faute de frappe ne fait rien perdre : le mod le dit, garde les réglages
+précédents, et copie ton fichier dans `config/moisson.json.bak` avant de le réécrire.
 
 | Réglage | Défaut | Rôle |
 |---|---|---|
 | `rayon`, `hauteur` | 12, 3 | taille de la zone autour du point d'activation |
+| `allersRetours`, `ecartCouloirs`, `tailleChampMax` | oui, 5, 96 | F8 : le champ entier en couloirs, l'écart entre deux couloirs, et jusqu'où le champ est cherché |
+| `balayage` | oui | F8 : cliquer sur ce qui passe sous le viseur le long du couloir, au lieu de viser chaque plante |
+| `rangee`, `ligneRetour` | oui | F7 : une rangée à la fois comme à la main (sinon une bande large d'un couloir) ; continuer sur les rangées voisines |
+| `houe` | oui | la houe de la barre rapide (le plus de Fortune) pour les semis |
 | `semis`, `cacao`, `tiges`, `fruits`, `baies` | oui | familles de cultures à récolter |
 | `replanter` | oui | resemer chaque case récoltée |
 | `poudreDOs` | non | poudre d'os sur les plantes qui poussent |
-| `ramasser` | oui | aller chercher ce qui tombe |
-| `meilleurOutil` | oui | hache ou épée de la barre rapide pour les fruits et le bambou |
-| `delaiMin`, `delaiMax` | 2, 6 | ticks entre deux gestes, tirés en cloche |
+| `ramasser` | oui | aller chercher ce qui tombe (coupé, l'arrêt « inventaire plein » marche quand même) |
+| `meilleurOutil` | oui | hache ou épée de la barre rapide pour les fruits, le cacao et le bambou, jamais un outil presque cassé (5 points) |
+| `delaiMin`, `delaiMax` | 2, 6 | ticks entre deux gestes, tirés en cloche (en rangée et en couloir, le maximum est raccourci de 2 à 3 ticks) |
 | `cameraVivante`, `amplitudeCamera` | oui, 0,75 | petits mouvements de caméra quand il attend la repousse |
 | `remplirShulkers` | oui | ranger la récolte dans une shulker de l'inventaire quand il est plein |
 | `grainesGardees` | 64 | graines gardées sur soi par sorte (le surplus va dans la shulker) |
@@ -249,7 +256,7 @@ seul quand tu l'enregistres.
 | `portee` | 4.0 | distance de travail (Minecraft permet 4,5) |
 | `arreterQuandFini` | non | s'arrêter quand tout est récolté au lieu d'attendre la repousse |
 | `retourAuDepart` | oui | revenir au point d'activation quand il n'y a rien à faire |
-| `arretInventairePlein`, `arretSansGraines`, `arretDegats`, `arretTeleportation` | oui | arrêts de sécurité |
+| `arretInventairePlein`, `arretSansGraines`, `arretDegats`, `arretTeleportation` | oui | arrêts de sécurité (un changement de monde arrête toujours) |
 | `vieMin` | 6 | arrêt à ce niveau de vie, en demi-cœurs (0 = jamais) |
 | `rayonMonstres` | 8 | arrêt si un monstre est à moins de ce nombre de blocs (0 = jamais) |
 | `notificationBureau`, `sonArret`, `hud` | oui | notifications, son et panneau |
@@ -268,7 +275,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
 
 ## Tests
 
-- **53 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
+- **60 tests JUnit** sur la logique pure (sans Minecraft) et les traductions :
   - le chemin : eau contournée sans couper les coins, mur, saut d'un bloc, jamais de chute sur de la
     terre labourée, plusieurs buts, 400 champs tirés au hasard ;
   - le choix de la tâche à portée (et son rangement par carrés, comparé à la méthode directe sur
@@ -285,7 +292,7 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
   - Tout est vérifié **côté serveur** : âge et espèce de chaque plante, orientation du cacao,
     inventaire, terre labourée intacte.
   - Croissance aléatoire coupée : seul le mod change les plantes.
-  - 28 scénarios, joués avec les gestes humains et les allers-retours par défaut :
+  - 35 scénarios, joués avec les gestes humains et les allers-retours par défaut :
     1. blé 5 × 5, poches vides, sur 2 cycles (la repousse est récoltée sans réactiver), plantes pas
        mûres laissées, rien ne bouge après l'arrêt ;
     2. grande ferme 15 × 15 (212 plantes) coupée par une rigole d'eau à contourner, avec mesure du coût
@@ -308,26 +315,38 @@ Ajouter une version de Minecraft : créer `versions/<mc>.properties` (Fabric API
        changer de rangée ;
     9. **rangée, inventaire presque plein** : plus rien ne rentre, il fait demi-tour, resème tout ce qu'il a
        cassé (confirmé par le serveur), puis s'arrête (INVENTAIRE) ; aucune case de terre nue ;
-    10. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
-    11. verrues du Nether, avec l'arrêt « tout est récolté » ;
-    12. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
-    13. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
-    14. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
-    15. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
-    16. poudre d'os ;
-    17. barre rapide pleine, graines au fond de l'inventaire ;
-    18. aucune graine : arrêt GRAINES ;
-    19. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
-    20. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
-    21. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
-    22. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
+    10. **rangée avec des obstacles** : un champ 9 × 9 avec la source d'eau au milieu, un muret et un buisson
+       de baies ; il en fait le tour, finit les 9 rangées (78 blés) et ne se pique pas ;
+    11. **rangée, bonne graine** : les trous d'une rangée de carottes reçoivent des carottes, pas le blé de la
+       rangée d'avant ; avec `replanter` coupé, rien n'est semé ;
+    12. **shulker en plein champ** : 13 × 13 de terre labourée, shulker au fond du sac ; posée au bord, reprise,
+       il revient finir le champ, et la houe est de retour dans la barre ;
+    13. **sac plein, shulker posée** : il ne la casse pas, elle reste posée, le message dit où ;
+    14. **outil presque cassé** : une hache à trois points de la casse n'est pas utilisée ;
+    15. **quinze chutes dans la rigole** : il en ressort en 6 ticks, sans écraser une case (il retombe de 0,41
+       bloc au plus, sous le demi-bloc à partir duquel la terre labourée peut casser) ;
+    16. **très grand champ** (121 × 121, 14 641 blés), activé au centre : premier couloir rejoint au coin, à
+       85 blocs, sans en sauter, 14 ms au pire sur un tick ;
+    17. carottes, pommes de terre, betteraves, chacune resemée avec la sienne ;
+    18. verrues du Nether, avec l'arrêt « tout est récolté » ;
+    19. cacao sur 4 flancs d'un tronc, resemé avec la même orientation ;
+    20. canne à sucre, cactus, bambou : base intacte, sans se piquer ;
+    21. melon et citrouille avec une hache : tiges intactes, citrouille seule laissée ;
+    22. baies sucrées cueillies (âge 3 → 1), buisson pas mûr laissé, sans se piquer ;
+    23. poudre d'os ;
+    24. barre rapide pleine, graines au fond de l'inventaire ;
+    25. aucune graine : arrêt GRAINES ;
+    26. terre retournée après la récolte : semis abandonné, aucune graine dépensée ;
+    27. un « plugin » qui annule chaque récolte : 3 essais puis case laissée, sans arrêt ;
+    28. un « plugin » qui refuse chaque semis : 3 essais, 3 graines dépensées, « semis refusé » au panneau ;
+    29. rangement en shulker : récolte rangée, shulker reprise avec le blé dedans, aucune posée sur la
         terre ni oubliée dans le monde ;
-    23. journal des sessions et état pour le widget ;
-    24. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
-    25. écran de réglages par `/ezfarming reglages` et par Mod Menu ;
-    26. inventaire plein sans shulker : arrêt INVENTAIRE ;
-    27. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
-    28. `/ezfarming go` et `/ezfarming stop` sans la touche.
+    30. journal des sessions et état pour le widget ;
+    31. un coup reçu pendant le rangement : arrêt DÉGÂTS, et le message donne la position de la shulker ;
+    32. écran de réglages par `/ezfarming reglages` et par Mod Menu ;
+    33. inventaire plein sans shulker : arrêt INVENTAIRE ;
+    34. arrêts DÉGÂTS, MONSTRE, TÉLÉPORTATION ;
+    35. `/ezfarming go` et `/ezfarming stop` sans la touche.
 
 ```bash
 scripts/ingame.sh                              # toutes les versions, sans fenêtre (sway headless)
@@ -336,19 +355,20 @@ MOISSON_SCENARIOS=ligne MOISSON_VIDEO=1 scripts/ingame.sh 26.3   # filmer la ran
 # puis : ffmpeg -framerate 10 -pattern_type glob -i 'build/ingame/26.3/*_ligne-*.png' -pix_fmt yuv420p ligne.mp4
 ```
 
-Dernière validation (20/12/2026, 1.1.1, caméra à accélération bornée puis rangée comme à la main) : **les
-28 scénarios passent sur 26.1.2 et sur 26.3** (la rangée : 62 à 64 s pour 4 × 30 blés, 0 visée ratée). Ils ont été joués par lots, au fil des corrections : chaque lot a été rejoué après la
-correction qui le concernait.
-- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 3 min environ (5 min avec
-  l'ancien balayage), 0 à 2 visées ratées (17 avant).
-- Le champ en longueur en allers-retours : 150 récoltes, 150 semis, en 1 min 50 à 2 min 30 (3 min 30 à
-  8 min avant), 0 à 3 visées ratées, plus aucune chute dans la rigole.
-- La caméra : jamais plus de 25° par tick, d'un tick à l'autre la vitesse change d'au plus 5° dans la
-  visée ; il reste 5 à 15 ticks par champ où elle change de plus de 6° (fins de visée).
+Dernière validation (22/12/2026, 1.2.1) : **les 35 scénarios passent sur 26.1.2 et sur 26.3**, en une passe
+complète avec le code publié ; les allers-retours et la shulker en plein champ, les plus longs, joués trois
+fois sur chaque version.
+- La rangée comme à la main : 4 × 30 blés en 61 s, 0 visée ratée.
+- La grande ferme : 212 récoltes, 212 semis confirmés par le serveur, en 3 min environ, 0 à 3 visées ratées.
+- Le champ en longueur en allers-retours : 150 récoltes, 150 semis, en 1 min 55 à 2 min 45, 0 à 7 visées ratées.
+- La caméra : jamais plus de 25° par tick ; il reste 5 à 15 ticks par champ où sa vitesse change de plus de 6°.
+- Un champ de 121 × 121 : 0,8 à 1 ms par tick en moyenne, 14 ms au pire.
 - La rangée de 100 : 100 récoltes, 99 à 100 semis, environ 5 min.
 - Le coût : 0,14 à 0,22 ms par tick en moyenne.
-- Connu : environ une pose de shulker sur dix échoue (visée vers le sol, à ses pieds) ; le rangement est
-  alors abandonné sans arrêt, la récolte continue.
+- Le rangement en plein champ : la shulker n'est jamais posée sur la terre labourée, donc il marche jusqu'au
+  bord le plus proche, la pose où il voit vraiment le sol (le blé mûr le cache), puis revient où il en
+  était. Une pose ratée est réessayée, trois fois au plus. Si le sac s'est rempli entre-temps, la shulker
+  reste **posée** (elle ne peut pas disparaître) et l'arrêt dit où.
 
 Les journaux et captures de chaque version vont dans `build/ingame/<mc>/`. Le serveur de test écoute
 sur le port 25593 (`MOISSON_TEST_PORT` pour en changer).

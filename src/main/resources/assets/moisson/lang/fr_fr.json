@@ -13,6 +13,7 @@
 	"moisson.stop.graines": "EZfarming : plus de graines pour resemer, ferme coupée (%s récoltes, %s replantées)",
 	"moisson.stop.fini": "EZfarming : tout est récolté (%s récoltes, %s replantées)",
 	"moisson.config.recharge": "EZfarming : réglages rechargés",
+	"moisson.config.illisible": "EZfarming : config/moisson.json illisible (faute de frappe ?), réglages précédents gardés",
 	"moisson.hud.titre": "EZfarming · %s",
 	"moisson.hud.recoltes": "Récoltes : %s",
 	"moisson.hud.replantees": "Replantées : %s (%s à resemer)",

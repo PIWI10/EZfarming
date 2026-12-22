@@ -128,4 +128,25 @@ class DechargementTest {
 		assertEquals(Etape.RAMASSER, d.echecA());
 		assertTrue(ordres.contains(Ordre.APPROCHER), "n'est pas allé la chercher");
 	}
+
+	/** Plus une case libre au moment de la reprendre : elle reste posée au lieu de tomber par terre. */
+	@Test
+	void sacPleinLaShulkerRestePosee() {
+		v.shulkerEnMain = true;
+		d.tick(v);
+		v.shulkerEnMain = false;
+		v.blocPose = true;
+		for (int i = 0; i < 400 && !d.termine(); i++) {
+			Ordre o = d.tick(v);
+			if (o == Ordre.OUVRIR) {
+				v.menuOuvert = true;
+			} else if (o == Ordre.FERMER) {
+				v.menuOuvert = false;
+				v.placeLibre = false;
+			}
+		}
+		assertEquals(Etape.ECHEC, d.etape());
+		assertEquals(Etape.CASSER, d.echecA());
+		assertTrue(d.blocDansLeMonde());
+	}
 }

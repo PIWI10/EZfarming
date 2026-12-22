@@ -57,8 +57,15 @@ import java.util.Random;
  */
 public final class Session {
 	/** Cases explorées au plus pour un chemin (la zone par défaut en compte ~4 000). */
+	/** Cases explorées au plus par une recherche de chemin ; davantage quand la zone est plus grande que ça. */
 	private static final int LIMITE_CHEMIN = 8000;
+	private static final int LIMITE_CHEMIN_MAX = 40_000;
+	/** Lectures de bloc par tick, au plus, quand la zone est trop grande pour être relue d'un coup. */
+	private static final int BUDGET_SCAN = 20_000;
+	/** Après un retour au départ impossible, on ne le recherche pas avant ce délai. */
+	private static final int RETOUR_BLOQUE = 200;
 	private static final int PERIODE_SCAN = 10;
+	private static final int PURGE_MASQUEES = 6000;
 	/** Un semis est vérifié ce nombre de ticks après le clic (le serveur a pu le refuser). */
 	private static final int CONFIRMATION = 30;
 	private static final int ESSAIS_SEMIS = 3;
@@ -97,8 +104,10 @@ public final class Session {
 	private final Visee geste = new Visee(random, main);
 	private final Rythme rythme = new Rythme(random);
 	private final Rangement rangement = new Rangement(this);
-	/** Un rangement a raté : pas d'autre essai pendant cette session (on ne pose pas dix shulkers). */
+	/** Trop de rangements ratés : pas d'autre essai pendant cette session (on ne pose pas dix shulkers). */
 	private boolean rangementHS;
+	private int rangementEchecs;
+	private static final int RANGEMENT_ESSAIS = 3;
 	/** Ce qu'il faut savoir en plus à l'arrêt (où est restée une shulker), null sinon. */
 	private Component detailArret;
 	/** Les graines (on en garde sur soi pour resemer ; le surplus va dans la shulker). */
@@ -263,6 +272,11 @@ public final class Session {
 		return passage == null ? 0 : Math.min(iPassage / 2 + 1, passage.size() / 2);
 	}
 
+	/** Le point de passage en cours (deux par couloir : le début, la fin). */
+	public int passage() {
+		return iPassage;
+	}
+
 	public int couloirs() {
 		return passage == null ? 0 : passage.size() / 2;
 	}
@@ -321,6 +335,7 @@ public final class Session {
 
 	public void arreterDepuisCommande() {
 		demarrageDemande = false;
+		ligneDemandee = false;
 		if (active) {
 			arreter(Minecraft.getInstance(), Raison.MANUEL);
 		}
@@ -344,7 +359,7 @@ public final class Session {
 		derniereRaison = null;
 		monde = mc.level;
 		dernierePos = p.position();
-		derniereVie = p.getHealth() + p.getAbsorptionAmount();
+		derniereVie = p.getHealth();
 		dernierHurt = p.hurtTime;
 		tick = 0;
 		// Tout ce qui se compte en ticks repart de zéro avec le compteur (sinon, après une session longue, le
@@ -364,6 +379,17 @@ public final class Session {
 		rangeeActive = false;
 		cibleRangee = null;
 		pointRangee = null;
+		trajet = Trajet.AUCUN;
+		repriseApresRangement = null;
+		accroupiGarde = false;
+		sortieDeLEau = false;
+		rangementCherche = 0;
+		rangementEchecs = 0;
+		retourBloqueJusqua = 0;
+		prochainEchange = 0;
+		rechercheRatee = false;
+		scanX = Integer.MIN_VALUE;
+		objetsAuSol.clear();
 		origine = pieds(p);
 		minX = origine.getX() - c.rayon;
 		maxX = origine.getX() + c.rayon;
@@ -423,8 +449,8 @@ public final class Session {
 		shulkersRemplis = 0;
 		compterInventaire(p, inventairePrecedent);
 		scanner(p);
-		p.sendOverlayMessage(Component.translatable("moisson.on", c.rayon * 2 + 1, c.rayon * 2 + 1, taches.size()));
-		MoissonClient.LOGGER.info("Ferme auto activée en {} (zone {}x{}, {} cibles)", origine, c.rayon * 2 + 1, c.rayon * 2 + 1, taches.size());
+		p.sendOverlayMessage(Component.translatable("moisson.on", maxX - minX + 1, maxZ - minZ + 1, taches.size()));
+		MoissonClient.LOGGER.info("Ferme auto activée en {} (zone {}x{}, {} cibles)", origine, maxX - minX + 1, maxZ - minZ + 1, taches.size());
 		ecrireEtat(mc, null);
 	}
 
@@ -581,7 +607,7 @@ public final class Session {
 			cibleLacet = Regard.lacet(ux, uz);
 			cibleTangage = 48f;
 		}
-		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, VITESSE_BALAYAGE);
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, Math.min(VITESSE_BALAYAGE, c.vitesseRegard));
 		tourner(p, r[0], r[1]);
 		vivantAncre = false;
 		etat = "récolte";
@@ -589,7 +615,7 @@ public final class Session {
 		if (tick >= prochainCoup && pause == 0) {
 			BlockHitResult hit = rayon(p);
 			if (hit != null && gesteSousViseur(mc, p, c, hit, a, largeur)) {
-				prochainCoup = tick + 2 + random.nextInt(3);
+				prochainCoup = tick + delaiRangee(c, 2);
 				dernierGesteBalayage = tick;
 			}
 		}
@@ -609,15 +635,15 @@ public final class Session {
 			travail = false;
 		}
 		marche = true;
-		mc.options.keyShift.setDown(presDUnTrou(pieds(p)));
+		Touches.mettre(mc.options.keyShift, presDUnTrou(pieds(p)));
 		double dx = a[4] - p.getX();
 		double dz = a[5] - p.getZ();
 		double d = Math.hypot(dx, dz);
 		if (travail) {
-			mc.options.keyUp.setDown(false);
-			mc.options.keyDown.setDown(false);
-			mc.options.keyLeft.setDown(false);
-			mc.options.keyRight.setDown(false);
+			Touches.mettre(mc.options.keyUp, false);
+			Touches.mettre(mc.options.keyDown, false);
+			Touches.mettre(mc.options.keyLeft, false);
+			Touches.mettre(mc.options.keyRight, false);
 			ticksSansAvance = 0;
 			return true;
 		}
@@ -641,10 +667,10 @@ public final class Session {
 		double rel = Math.toRadians(Regard.ecart(p.getYRot(), Regard.lacet(dx, dz)));
 		double av = Math.cos(rel);
 		double cote = Math.sin(rel);
-		mc.options.keyUp.setDown(av > 0.38);
-		mc.options.keyDown.setDown(av < -0.38);
-		mc.options.keyRight.setDown(cote > 0.38);
-		mc.options.keyLeft.setDown(cote < -0.38);
+		Touches.mettre(mc.options.keyUp, av > 0.38);
+		Touches.mettre(mc.options.keyDown, av < -0.38);
+		Touches.mettre(mc.options.keyRight, cote > 0.38);
+		Touches.mettre(mc.options.keyLeft, cote < -0.38);
 		return true;
 	}
 
@@ -711,10 +737,9 @@ public final class Session {
 		BlockState s = monde.getBlockState(pos);
 		Cultures.Famille f = Cultures.famille(s);
 		if (f != null && f != Cultures.Famille.BAIES && Cultures.activee(f, c) && Cultures.mure(monde, pos, s, f) && !ignoree(ici)) {
-			if (f == Cultures.Famille.SEMIS && c.houe) {
-				prendreHoue(p);
-			} else if (c.meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
-				meilleurOutil(p, s);
+			// Le serveur vient peut-être de remettre cette plante (récolte refusée) : on le compte avant de recasser.
+			if (refusee(pos) || changerOutil(p, s, f, c)) {
+				return false;
 			}
 			taches.removeIf(t -> t.genre() == Tache.Genre.RECOLTER && t.cle() == ici.cle());
 			commencerCasse(mc, p, pos, hit.getDirection());
@@ -741,6 +766,11 @@ public final class Session {
 	/** Dans un couloir (allers-retours ou ligne droite), en train de suivre la rangée. */
 	private boolean enCouloir() {
 		return passage != null && iPassage < passage.size() && iPassage % 2 == 1;
+	}
+
+	/** Entre deux clics en rangée ou en couloir : les délais des réglages, le plus long raccourci de {@code moins} ticks. */
+	private int delaiRangee(MoissonConfig c, int moins) {
+		return rythme.delai(c.delaiMin, Math.max(c.delaiMin, c.delaiMax - moins));
 	}
 
 	/** Le délai entre deux gestes : en rangée, deux fois plus court (on enchaîne les plantes), jamais nul. */
@@ -837,7 +867,12 @@ public final class Session {
 	// ------------------------------------------------------------------ tick
 
 	void tick(Minecraft mc) {
+		long debut = System.nanoTime();
 		tickInterne(mc);
+		if (trace && System.nanoTime() - debut > 20_000_000L) {
+			MoissonClient.LOGGER.info("(moisson) tick lent : {} ms, tick {}, état {}, passage {}, chemin {}, {} tâches",
+					(System.nanoTime() - debut) / 1_000_000, tick, etat, iPassage, chemin == null ? "-" : chemin.size(), taches.size());
+		}
 		// La tête lancée qui n'a plus de cible ce tick (nouvelle étape, autre état) ne se fige pas d'un coup :
 		// elle finit son mouvement en freinant, comme une main qui lâche la souris. Pas pendant une visée
 		// (elle y arrive déjà lentement, et le clic suit).
@@ -856,7 +891,8 @@ public final class Session {
 		if (active && p != null && p.onGround() && !p.isInWater() && !mc.options.keyJump.isDown()
 				&& (mc.options.keyUp.isDown() || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown())
 				&& (rangeeActive ? presDuBord(p) : presDUnTrou(pieds(p)))) {
-			mc.options.keyShift.setDown(true);
+			accroupiGarde = true;
+			Touches.mettre(mc.options.keyShift, true);
 		}
 	}
 
@@ -898,6 +934,13 @@ public final class Session {
 					iPassage, passage == null ? 0 : passage.size(), enCouloir(), balayageHS, visee, chemin == null ? "-" : etape + "/" + chemin.size(),
 					approche != null, pause, mures, aSemerFaisables, objets, p.getOffhandItem());
 		}
+		if (trace && mc.options.keyJump.isDown() != traceSaut) {
+			traceSaut = !traceSaut;
+			if (traceSaut) {
+				MoissonClient.LOGGER.info("(moisson) saut en {}, état {}, trajet {}, chemin {}, étape {}, sans progrès {}, dans l'eau {}", p.position(), etat,
+						trajet, chemin, etape, ticksSansProgres, p.isInWater());
+			}
+		}
 		if (trace) {
 			boolean eau = p.isInWater();
 			if (eau != traceEau) {
@@ -925,11 +968,17 @@ public final class Session {
 			lacher(mc);
 			fr.piwi.moisson.logique.Dechargement fini = rangement.tick(mc, p, recolte(), GRAINES, MoissonClient.config().grainesGardees);
 			if (fini != null) {
+				if (repriseApresRangement != null) {
+					// On reprend là où l'on en était dans le champ.
+					aller(p, repriseApresRangement, Trajet.REVENIR);
+					repriseApresRangement = null;
+				}
 				if (fini.reussi()) {
 					shulkersRemplis++;
 					MoissonClient.LOGGER.info("(moisson) Récolte rangée dans une shulker ({} en tout)", shulkersRemplis);
 				} else {
-					rangementHS = true;
+					rangementHS = ++rangementEchecs >= RANGEMENT_ESSAIS;
+					rangementCherche = 0;
 					MoissonClient.LOGGER.info("(moisson) Rangement en shulker raté (étape {}, échec à {})", fini.etape(), fini.echecA());
 					// La shulker n'est pas revenue : on s'arrête en disant où elle est, plutôt que partir sans elle.
 					if (Rangement.compterShulkers(p.getInventory()) < rangement.shulkersAvant()) {
@@ -954,8 +1003,18 @@ public final class Session {
 		MoissonConfig c = MoissonClient.config();
 		suivreButin(p);
 		verifierSemis(p);
-		if (tick % PERIODE_SCAN == 1) {
+		if (volumeZone() > 2L * BUDGET_SCAN) {
+			// Un grand champ se relit par tranches, un peu à chaque tick ; la liste, elle, est toujours à jour.
+			avancerScan(BUDGET_SCAN);
+			if (tick % PERIODE_SCAN == 1) {
+				majTaches(p);
+			}
+		} else if (tick % PERIODE_SCAN == 1) {
 			scanner(p);
+		}
+		if (tick % PURGE_MASQUEES == 0) {
+			// D'où l'on voyait mal une plante il y a cinq minutes, on la voit peut-être (la voisine a été cassée).
+			masquees.clear();
 		}
 		if (casse != null) {
 			continuerCasse(mc, p);
@@ -963,16 +1022,19 @@ public final class Session {
 		}
 		// Plus une case vide : la récolte part dans une shulker (entre deux gestes, comme on le ferait).
 		// Seulement quand quelque chose est par terre et ne rentre plus : un joueur ne vide pas son sac pour rien.
-		if (visee == null && c.remplirShulkers && !rangementHS && p.getInventory().getFreeSlot() < 0
-				&& taches.stream().anyMatch(t -> t.genre() == Tache.Genre.RAMASSER)
-				&& rangement.possible(p, recolte(), GRAINES, c.grainesGardees)) {
+		if ((p.isInWater() || sortieDeLEau && !p.onGround()) && sortirDeLEau(mc, p)) {
+			return;
+		}
+		if (sortieDeLEau) {
+			sortieDeLEau = false;
 			lacher(mc);
-			chemin = null;
-			approche = null;
-			if (rangement.commencer(p)) {
-				etat = "range";
-				return;
-			}
+		}
+		if (trajet != Trajet.AUCUN) {
+			suivreTrajet(mc, p, c);
+			return;
+		}
+		if (visee == null && !objetsAuSol.isEmpty() && p.getInventory().getFreeSlot() < 0 && ranger(mc, p, c, !rangeeActive)) {
+			return;
 		}
 		if (pause > 0) {
 			pause--;
@@ -986,7 +1048,10 @@ public final class Session {
 			}
 			return;
 		}
-		mc.options.keySprint.setDown(false);
+		if (!active || trajet != Trajet.AUCUN) {
+			return;
+		}
+		Touches.mettre(mc.options.keySprint, false);
 
 		// 0 bis. Dans un couloir : on balaie la rangée du regard.
 		if (c.balayage && enCouloir() && visee == null && balayer(mc, p, c)) {
@@ -998,9 +1063,9 @@ public final class Session {
 		}
 		// Seul le balayage marche en pas de côté ou à reculons : hors de lui, ces touches sont relâchées
 		// (restées enfoncées pendant une visée précise, elles faisaient dériver le joueur jusque dans l'eau).
-		mc.options.keyDown.setDown(false);
-		mc.options.keyLeft.setDown(false);
-		mc.options.keyRight.setDown(false);
+		Touches.mettre(mc.options.keyDown, false);
+		Touches.mettre(mc.options.keyLeft, false);
+		Touches.mettre(mc.options.keyRight, false);
 
 		// 1. Une tâche à portée de bras.
 		if (pause == 0) {
@@ -1044,7 +1109,8 @@ public final class Session {
 		float vie = p.getHealth() + p.getAbsorptionAmount();
 		garde.mort = p.isDeadOrDying();
 		garde.vie = vie;
-		garde.touche = vie < derniereVie - 0.01f || p.hurtTime > dernierHurt;
+		// L'absorption qui expire n'est pas un coup ; un coup qu'elle encaisse se voit à hurtTime.
+		garde.touche = p.getHealth() < derniereVie - 0.01f || p.hurtTime > dernierHurt;
 		garde.deplacement = p.position().distanceTo(dernierePos);
 		garde.mondeChange = level != monde;
 		garde.monstre = Double.MAX_VALUE;
@@ -1054,7 +1120,7 @@ public final class Session {
 				garde.monstre = Math.min(garde.monstre, e.distanceTo(p));
 			}
 		}
-		derniereVie = vie;
+		derniereVie = p.getHealth();
 		dernierHurt = p.hurtTime;
 		dernierePos = p.position();
 		return Garde.verifier(garde, c.garde());
@@ -1064,42 +1130,92 @@ public final class Session {
 
 	/** Relit la zone : plantes mûres, cases à resemer, objets tombés. */
 	private void scanner(LocalPlayer p) {
+		scanX = Integer.MIN_VALUE;
+		avancerScan(Integer.MAX_VALUE);
+		majTaches(p);
+	}
+
+	/** Ce que le dernier passage complet a trouvé à récolter ou à engraisser, sans les refus ni les mises de côté. */
+	private List<Tache> tachesBlocs = new ArrayList<>();
+	private List<Tache> scanEnCours = new ArrayList<>();
+	private int scanX = Integer.MIN_VALUE;
+	/** Les objets au sol de la zone, même si l'on ne les ramasse pas (inventaire plein, rangement). */
+	private final List<Tache> objetsAuSol = new ArrayList<>();
+
+	private long volumeZone() {
+		return (long) (maxX - minX + 1) * (maxZ - minZ + 1) * (maxY - minY + 1);
+	}
+
+	/** Lit des colonnes de la zone, {@code budget} blocs au plus (une rangée entière au moins) ; la suite au prochain appel. */
+	private void avancerScan(int budget) {
+		if (scanX < minX || scanX > maxX) {
+			scanX = minX;
+			scanEnCours = new ArrayList<>();
+		}
 		MoissonConfig c = MoissonClient.config();
-		ClientLevel level = monde;
-		taches.clear();
-		ignorees.values().removeIf(t -> t <= tick);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		boolean engraisDispo = c.poudreDOs && compter(p, Items.BONE_MEAL) > 0;
-		for (int x = minX; x <= maxX; x++) {
+		int parRangee = (maxZ - minZ + 1) * (maxY - minY + 1);
+		int lus = 0;
+		while (scanX <= maxX) {
 			for (int z = minZ; z <= maxZ; z++) {
 				for (int y = minY; y <= maxY; y++) {
-					pos.set(x, y, z);
-					BlockState s = level.getBlockState(pos);
-					if (s.isAir()) {
-						continue;
-					}
-					Cultures.Famille f = Cultures.famille(s);
-					if (f == null || !Cultures.activee(f, c)) {
-						continue;
-					}
-					Tache t = null;
-					if (Cultures.mure(level, pos, s, f) && !refusee(pos)) {
-						Tache.Genre g = f == Cultures.Famille.BAIES ? Tache.Genre.CUEILLIR : Tache.Genre.RECOLTER;
-						if (f == Cultures.Famille.CACAO) {
-							// Depuis l'extérieur : le côté opposé au tronc.
-							Direction d = s.getValue(HorizontalDirectionalBlock.FACING).getOpposite();
-							t = Tache.bloc(g, x, y, z, d.getStepX(), d.getStepZ());
-						} else {
-							t = Tache.bloc(g, x, y, z);
-						}
-					} else if (engraisDispo && Cultures.aEngraisser(s)) {
-						t = Tache.bloc(Tache.Genre.ENGRAIS, x, y, z);
-					}
-					if (t != null && !ignoree(t)) {
-						taches.add(t);
+					pos.set(scanX, y, z);
+					Tache t = tacheIci(pos, monde.getBlockState(pos), c);
+					if (t != null) {
+						scanEnCours.add(t);
 					}
 				}
 			}
+			scanX++;
+			lus += parRangee;
+			if (lus > budget - parRangee) {
+				break;
+			}
+		}
+		if (scanX > maxX) {
+			tachesBlocs = scanEnCours;
+			scanEnCours = new ArrayList<>();
+			scanX = Integer.MIN_VALUE;
+		}
+	}
+
+	/** Ce qu'il y a à faire sur ce bloc : récolter, cueillir ou engraisser ; null s'il n'y a rien. */
+	private Tache tacheIci(BlockPos pos, BlockState s, MoissonConfig c) {
+		if (s.isAir()) {
+			return null;
+		}
+		Cultures.Famille f = Cultures.famille(s);
+		if (f == null || !Cultures.activee(f, c)) {
+			return null;
+		}
+		int x = pos.getX();
+		int y = pos.getY();
+		int z = pos.getZ();
+		if (Cultures.mure(monde, pos, s, f)) {
+			Tache.Genre g = f == Cultures.Famille.BAIES ? Tache.Genre.CUEILLIR : Tache.Genre.RECOLTER;
+			if (f == Cultures.Famille.CACAO) {
+				// Depuis l'extérieur : le côté opposé au tronc.
+				Direction d = s.getValue(HorizontalDirectionalBlock.FACING).getOpposite();
+				return Tache.bloc(g, x, y, z, d.getStepX(), d.getStepZ());
+			}
+			return Tache.bloc(g, x, y, z);
+		}
+		return c.poudreDOs && Cultures.aEngraisser(s) ? Tache.bloc(Tache.Genre.ENGRAIS, x, y, z) : null;
+	}
+
+	/** La liste des tâches du moment : les blocs du dernier passage toujours à faire, les semis, les objets. */
+	private void majTaches(LocalPlayer p) {
+		MoissonConfig c = MoissonClient.config();
+		taches.clear();
+		ignorees.values().removeIf(t -> t <= tick);
+		boolean engraisDispo = c.poudreDOs && compter(p, Items.BONE_MEAL) > 0;
+		for (Tache vue : tachesBlocs) {
+			BlockPos pos = new BlockPos(vue.bx(), vue.by(), vue.bz());
+			Tache t = tacheIci(pos, monde.getBlockState(pos), c);
+			if (t == null || (t.genre() == Tache.Genre.ENGRAIS ? !engraisDispo : refusee(pos)) || ignoree(t)) {
+				continue;
+			}
+			taches.add(t);
 		}
 		// Les refus se cumulent sur plusieurs récoltes : on garde la trace 2 minutes.
 		recentes.values().removeIf(r -> tick - r[0] > 2400);
@@ -1109,13 +1225,13 @@ public final class Session {
 				taches.add(t);
 			}
 		}
-		if (c.ramasser) {
-			AABB zone = new AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1).inflate(1);
-			for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, zone, ItemEntity::isAlive)) {
-				Tache t = new Tache(Tache.Genre.RAMASSER, item.getX(), item.getY(), item.getZ(), item.getId());
-				if (!ignoree(t)) {
-					taches.add(t);
-				}
+		objetsAuSol.clear();
+		AABB zone = new AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1).inflate(1);
+		for (ItemEntity item : monde.getEntitiesOfClass(ItemEntity.class, zone, ItemEntity::isAlive)) {
+			Tache t = new Tache(Tache.Genre.RAMASSER, item.getX(), item.getY(), item.getZ(), item.getId());
+			objetsAuSol.add(t);
+			if (c.ramasser && !ignoree(t)) {
+				taches.add(t);
 			}
 		}
 	}
@@ -1220,7 +1336,7 @@ public final class Session {
 		if (t.genre() == Tache.Genre.RECOLTER) {
 			BlockState s = monde.getBlockState(pos);
 			Cultures.Famille f = Cultures.famille(s);
-			if (MoissonClient.config().meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
+			if (MoissonClient.config().meilleurOutil && besoinOutil(f)) {
 				meilleurOutil(p, s);
 			} else if (MoissonClient.config().houe && f == Cultures.Famille.SEMIS) {
 				prendreHoue(p);
@@ -1437,6 +1553,8 @@ public final class Session {
 		}
 	}
 
+	private Vec3 pointCasse;
+
 	private void commencerCasse(Minecraft mc, LocalPlayer p, BlockPos pos, Direction face) {
 		BlockState s = monde.getBlockState(pos);
 		Cultures.Famille f = Cultures.famille(s);
@@ -1449,6 +1567,7 @@ public final class Session {
 			return;
 		}
 		casse = pos;
+		pointCasse = visee != null && pointVise != null ? pointVise : Vec3.atCenterOf(pos);
 		faceCasse = face;
 		familleCasse = f;
 		etatCasse = s;
@@ -1469,6 +1588,7 @@ public final class Session {
 			casseFinie(pos);
 			return;
 		}
+		lacher(mc);
 		if (++ticksCasse > maxTicksCasse || !p.isWithinBlockInteractionRange(pos, 0.5)) {
 			if (trace) {
 				MoissonClient.LOGGER.info("(moisson) casse abandonnée en {} après {} ticks", pos.toShortString(), ticksCasse);
@@ -1479,8 +1599,8 @@ public final class Session {
 			return;
 		}
 		// La main tient la souris sur le bloc, avec un léger tremblé.
-		if (pointVise != null) {
-			float[] a = angles(p, pointVise);
+		if (pointCasse != null) {
+			float[] a = angles(p, pointCasse);
 			float[] r = geste.pas(p.getYRot(), p.getXRot(), a[0] + (random.nextFloat() - 0.5f) * 0.6f,
 					a[1] + (random.nextFloat() - 0.5f) * 0.4f, MoissonClient.config().vitesseRegard);
 			tourner(p, r[0], r[1]);
@@ -1607,6 +1727,8 @@ public final class Session {
 	 * sélectionne, ou une case de l'inventaire qu'on échange avec la barre rapide (null : à reprendre au tick
 	 * suivant, le temps que l'échange arrive).
 	 */
+	private long prochainEchange;
+
 	private InteractionHand prendre(Minecraft mc, LocalPlayer p, Item item) {
 		if (p.getOffhandItem().is(item)) {
 			return InteractionHand.OFF_HAND;
@@ -1615,11 +1737,16 @@ public final class Session {
 		// on resème ensuite d'un clic droit sans lâcher la houe.
 		if (MoissonClient.config().houe && GRAINES.contains(item) && p.getMainHandItem().is(net.minecraft.tags.ItemTags.HOES)
 				&& p.getOffhandItem().isEmpty()) {
+			if (tick < prochainEchange) {
+				// L'échange précédent n'a pas pris (le serveur l'a refusé) : on ne le renvoie pas à chaque tick.
+				return null;
+			}
 			Inventory inv = p.getInventory();
 			for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
 				if (inv.getItem(slot).is(item)) {
 					int caseMenu = slot < Inventory.SELECTION_SIZE ? net.minecraft.world.inventory.InventoryMenu.USE_ROW_SLOT_START + slot : slot;
 					mc.gameMode.handleContainerInput(p.inventoryMenu.containerId, caseMenu, 40, ContainerInput.SWAP, p);
+					prochainEchange = tick + 10;
 					return null;
 				}
 			}
@@ -1634,8 +1761,12 @@ public final class Session {
 				return InteractionHand.MAIN_HAND;
 			}
 		}
+		if (tick < prochainEchange) {
+			return null;
+		}
 		for (int slot = Inventory.SELECTION_SIZE; slot < Inventory.INVENTORY_SIZE; slot++) {
 			if (inv.getItem(slot).is(item)) {
+				prochainEchange = tick + 10;
 				int vers = caseLibreBarre(inv);
 				// Menu de l'inventaire : les cases 9 à 35 sont celles de l'inventaire, le bouton = case de la barre.
 				mc.gameMode.handleContainerInput(p.inventoryMenu.containerId, slot, vers, ContainerInput.SWAP, p);
@@ -1649,6 +1780,12 @@ public final class Session {
 	private static int caseLibreBarre(Inventory inv) {
 		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
 			if (inv.getItem(slot).isEmpty()) {
+				return slot;
+			}
+		}
+		// Barre pleine : on prend la place d'un objet ordinaire, pas celle d'un outil.
+		for (int slot = Inventory.SELECTION_SIZE - 1; slot >= 0; slot--) {
+			if (slot != inv.getSelectedSlot() && !inv.getItem(slot).isDamageableItem() && !Rangement.estShulker(inv.getItem(slot))) {
 				return slot;
 			}
 		}
@@ -1683,9 +1820,9 @@ public final class Session {
 	}
 
 	/** La houe de la barre rapide (le plus de Fortune, jamais une presque cassée), si on n'en tient pas déjà une. */
-	private void prendreHoue(LocalPlayer p) {
+	private boolean prendreHoue(LocalPlayer p) {
 		if (houeUtilisable(p.getMainHandItem())) {
-			return;
+			return false;
 		}
 		Inventory inv = p.getInventory();
 		int meilleure = -1;
@@ -1700,6 +1837,23 @@ public final class Session {
 		if (meilleure >= 0) {
 			selectionner(inv, meilleure);
 		}
+		return meilleure >= 0;
+	}
+
+	/** Une plante qui use ce qu'on tient, ou se casse plus vite avec le bon outil. */
+	private static boolean besoinOutil(Cultures.Famille f) {
+		return f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE || f == Cultures.Famille.CACAO;
+	}
+
+	/**
+	 * Le bon outil en main pour cette plante. Vrai si l'on vient de changer de case : le serveur ne
+	 * l'apprend qu'au tick suivant, donc on casse à ce moment-là (sinon la Fortune ne compterait pas).
+	 */
+	private boolean changerOutil(LocalPlayer p, BlockState s, Cultures.Famille f, MoissonConfig c) {
+		if (f == Cultures.Famille.SEMIS && c.houe) {
+			return prendreHoue(p);
+		}
+		return c.meilleurOutil && besoinOutil(f) && meilleurOutil(p, s);
 	}
 
 	private static boolean houeUtilisable(ItemStack stack) {
@@ -1724,19 +1878,26 @@ public final class Session {
 	}
 
 	/** La hache pour un melon, l'épée pour un bambou… si la barre rapide en a une. */
-	private void meilleurOutil(LocalPlayer p, BlockState s) {
+	private boolean meilleurOutil(LocalPlayer p, BlockState s) {
 		Inventory inv = p.getInventory();
-		int meilleur = inv.getSelectedSlot();
-		float vitesse = inv.getItem(meilleur).getDestroySpeed(s);
+		int avant = inv.getSelectedSlot();
+		int meilleur = avant;
+		// Celui qu'on tient aussi peut être au bord de la casse : n'importe quoi d'autre vaut mieux.
+		float vitesse = presqueCasse(inv.getItem(meilleur)) ? -1 : inv.getItem(meilleur).getDestroySpeed(s);
 		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
 			ItemStack stack = inv.getItem(slot);
-			boolean presqueCasse = stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= 2;
-			if (!presqueCasse && stack.getDestroySpeed(s) > vitesse) {
+			if (!presqueCasse(stack) && !Rangement.estShulker(stack) && stack.getDestroySpeed(s) > vitesse) {
 				meilleur = slot;
 				vitesse = stack.getDestroySpeed(s);
 			}
 		}
 		selectionner(inv, meilleur);
+		return inv.getSelectedSlot() != avant;
+	}
+
+	/** Encore 5 points au plus (une épée en perd deux par bloc). */
+	private static boolean presqueCasse(ItemStack stack) {
+		return stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= 5;
 	}
 
 	private static void compterInventaire(LocalPlayer p, Map<Item, Integer> dans) {
@@ -1811,6 +1972,10 @@ public final class Session {
 		if (chemin == null || etape >= chemin.size()) {
 			chemin = null;
 			boolean enRoute = planifierLigne(p, c);
+			if (!enRoute && rechercheRatee) {
+				rechercheRatee = false;
+				return;
+			}
 			if (!enRoute && ligneDroite && passage != null && iPassage >= passage.size()) {
 				// Au bout de la ligne : la suivante à côté, dans l'autre sens ; sinon on s'arrête.
 				if (c.ligneRetour && !c.rangee && ligneSuivante(c)) {
@@ -1889,14 +2054,14 @@ public final class Session {
 			changerTangageA = tick + 30 + random.nextInt(60);
 		}
 		float lacet = Regard.lacet(dx, dz);
-		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, Math.min(20f, c.vitesseRegard));
 		tourner(p, r[0], r[1]);
 		boolean aligne = Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f;
 		// Garde-fou : le corps, un demi-bloc plus loin dans le sens de la marche, toucherait un buisson de
 		// baies ou un cactus → on n'avance pas (l'étape est atteinte si on y est presque).
 		double yaw = Math.toRadians(p.getYRot());
 		if (piqueDevant(p, -Math.sin(yaw), Math.cos(yaw))) {
-			mc.options.keyUp.setDown(false);
+			Touches.mettre(mc.options.keyUp, false);
 			marche = true;
 			if (distance < 0.6) {
 				etape++;
@@ -1904,20 +2069,92 @@ public final class Session {
 			}
 			return;
 		}
-		mc.options.keyUp.setDown(aligne);
+		Touches.mettre(mc.options.keyUp, aligne);
 		// Près d'un trou (l'eau d'irrigation) : accroupi, on ne peut pas tomber du bord.
 		// Dans l'eau, jamais accroupi (on coulerait) : on nage vers le bord en sautant.
 		boolean dansLEau = p.isInWater();
-		mc.options.keyShift.setDown(!dansLEau && (presDUnTrou(cible) || presDUnTrou(pieds(p))));
+		Touches.mettre(mc.options.keyShift, !dansLEau && (presDUnTrou(cible) || presDUnTrou(pieds(p))));
 		BlockPos ici = pieds(p);
-		boolean monte = cible.y() > ici.getY() && (p.onGround() || dansLEau);
-		// Un saut sur place qui retombe sur de la terre labourée l'écrase (une fois sur deux ou plus) : pour se
-		// décoincer, jamais debout sur de la terre labourée (celle de la case qui porte vraiment le joueur), ni
-		// au bord d'une rigole (accroupi au bord, le saut l'y ferait tomber). Monter d'un bloc reste permis.
-		boolean surTerre = monde.getBlockState(ici.below()).getBlock() instanceof FarmlandBlock;
-		mc.options.keyJump.setDown(monte || dansLEau
-				|| (ticksSansProgres == BLOQUE_SAUT && p.onGround() && !surTerre && !presDUnTrou(ici)));
+		boolean monte = cible.y() > ici.getY() && p.onGround() && !dansLEau;
+		// Un saut qui retombe sur de la terre labourée l'écrase une fois sur deux ou plus, et la case est perdue.
+		// Pour se décoincer, on ne saute donc que loin de toute terre labourée (depuis le bord en pierre du
+		// champ, on retomberait dessus) et jamais au bord d'une rigole. Monter d'un bloc reste permis.
+		boolean decoince = ticksSansProgres == BLOQUE_SAUT && p.onGround() && !terreAutour(ici) && !presDUnTrou(ici);
+		// Dans l'eau, on nage vers le haut jusqu'à en être sorti : la touche tenue, on se hisse sur le bord sans
+		// retomber dessus (vérifié par le test « chute » : quinze sorties, pas une case écrasée).
+		Touches.mettre(mc.options.keyJump, monte || decoince || dansLEau);
 		marche = true;
+	}
+
+	/** On vient de tomber dans l'eau : on en sort avant toute autre chose, jusqu'à avoir les pieds au sec. */
+	private boolean sortieDeLEau;
+
+	/**
+	 * Hors de l'eau, vers la case praticable la plus proche : regard et marche vers elle, saut tenu pour
+	 * remonter, relâché dès que le bord est assez près pour s'y hisser.
+	 * Faux s'il n'y a aucun bord à portée.
+	 */
+	private boolean sortirDeLEau(Minecraft mc, LocalPlayer p) {
+		Terrain terrain = new Terrain();
+		BlockPos ici = BlockPos.containing(p.getX(), p.getY() + 0.2, p.getZ());
+		BlockPos bord = null;
+		double pres = Double.MAX_VALUE;
+		for (int dx = -3; dx <= 3; dx++) {
+			for (int dz = -3; dz <= 3; dz++) {
+				for (int dy = 0; dy <= 1; dy++) {
+					BlockPos q = ici.offset(dx, dy, dz);
+					double d = Math.hypot(q.getX() + 0.5 - p.getX(), q.getZ() + 0.5 - p.getZ());
+					if (d < pres && terrain.debout(q.getX(), q.getY(), q.getZ())) {
+						pres = d;
+						bord = q;
+					}
+				}
+			}
+		}
+		if (bord == null) {
+			return false;
+		}
+		if (!sortieDeLEau) {
+			lacher(mc);
+			sortieDeLEau = true;
+			visee = null;
+			approche = null;
+			chemin = null;
+		}
+		etat = "marche";
+		marche = true;
+		double dx = bord.getX() + 0.5 - p.getX();
+		double dz = bord.getZ() + 0.5 - p.getZ();
+		float lacet = Regard.lacet(dx, dz);
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, 20f, Math.min(20f, MoissonClient.config().vitesseRegard));
+		tourner(p, r[0], r[1]);
+		double rel = Math.toRadians(Regard.ecart(p.getYRot(), lacet));
+		// Contre le bord, le jeu relance la montée à chaque tick : on y appuie une fois, on se laisse porter, et on
+		// avance de nouveau une fois au-dessus. Appuyer tout du long ferait monter de 0,6 bloc, et une chute de
+		// plus d'un demi-bloc peut écraser la terre labourée.
+		double sousLeBord = bord.getY() - 0.06 - p.getY();
+		boolean pousse = dx * dx + dz * dz > 0.04 && (sousLeBord <= 0 || p.getDeltaMovement().y < 0.2);
+		Touches.mettre(mc.options.keyUp, pousse && Math.cos(rel) > 0.38);
+		Touches.mettre(mc.options.keyDown, pousse && Math.cos(rel) < -0.38);
+		Touches.mettre(mc.options.keyRight, pousse && Math.sin(rel) > 0.38);
+		Touches.mettre(mc.options.keyLeft, pousse && Math.sin(rel) < -0.38);
+		Touches.mettre(mc.options.keyShift, false);
+		Touches.mettre(mc.options.keySprint, false);
+		// À moins de 0,6 bloc sous le bord, le jeu hisse le joueur tout seul : plus besoin de sauter.
+		Touches.mettre(mc.options.keyJump, p.isInWater() && p.getY() < bord.getY() - 0.62);
+		return true;
+	}
+
+	/** De la terre labourée sous cette case ou une de ses huit voisines ? */
+	private boolean terreAutour(BlockPos pieds) {
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				if (monde.getBlockState(pieds.offset(dx, -1, dz)).getBlock() instanceof FarmlandBlock) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private void nouvelleEtape() {
@@ -1930,6 +2167,10 @@ public final class Session {
 	private void attendreVivant(LocalPlayer p, MoissonConfig c) {
 		if (!c.cameraVivante) {
 			return;
+		}
+		if (vivantAncre && (Math.abs(Regard.ecart(p.getYRot(), vivantLacet)) > 1.5f || Math.abs(p.getXRot() - vivantTangage) > 1.5f)) {
+			// Le joueur a bougé la souris : la caméra vit désormais autour de là où il regarde.
+			vivantAncre = false;
 		}
 		if (!vivantAncre) {
 			vivant.ancrer(p.getYRot(), p.getXRot());
@@ -2087,6 +2328,7 @@ public final class Session {
 		rangeeCote = null;
 		rangeeActive = false;
 		rangeePlante = null;
+		rangeePlantePrecedente = null;
 		rangeePleine = false;
 		lignes = 0;
 		BlockPos ici = pieds(p);
@@ -2246,6 +2488,80 @@ public final class Session {
 		rangeeRegardA = 0;
 		rangeeProlongee = false;
 		rangeeRateeCle = Long.MIN_VALUE;
+		rangeePlantePrecedente = rangeePlante == null ? rangeePlantePrecedente : rangeePlante;
+		rangeePlante = null;
+		rangeeDetoursRates = 0;
+	}
+
+	/** La plante de la rangée d'avant : seulement si rien, sur la rangée ni à côté, ne dit quoi semer. */
+	private BlockState rangeePlantePrecedente;
+	/** Des obstacles qu'on n'a pas réussi à contourner dans cette rangée. */
+	private int rangeeDetoursRates;
+	/** Shulkers remplies quand l'inventaire s'est trouvé plein dans cette rangée. */
+	private int rangeeShulkers;
+
+	private void passerEn(PhaseRangee phase) {
+		phaseRangee = phase;
+		cibleRangee = null;
+		pointRangee = null;
+		rangeeAvance = -Double.MAX_VALUE;
+		rangeeSansAvance = 0;
+		rangeeRegardA = 0;
+		// Une case ratée à l'aller a droit à ses 1,5 s au retour.
+		rangeeRateeCle = Long.MIN_VALUE;
+	}
+
+	/** Cette case de la rangée, à {@code k} pas devant le joueur. */
+	private BlockPos caseRangee(BlockPos ici, Direction sens, int k) {
+		return rangeeSens.getStepX() != 0
+				? new BlockPos(ici.getX() + sens.getStepX() * k, ligneY, rangeeDebut.getZ())
+				: new BlockPos(rangeeDebut.getX(), ligneY, ici.getZ() + sens.getStepZ() * k);
+	}
+
+	/**
+	 * Une rigole en travers, un muret, un buisson… juste devant sur la rangée : on en fait le tour jusqu'à la
+	 * première case praticable derrière. Sans passage, la rangée s'arrête là (on resème ce qu'on a cassé,
+	 * puis on passe à la suivante). Vrai si la rangée a la main ce tick, faux si un détour commence.
+	 */
+	private boolean contourner(Minecraft mc, LocalPlayer p, Direction sens, BlockPos but) {
+		Terrain terrain = new Terrain();
+		BlockPos ici = pieds(p);
+		int reste = Math.abs(but.getX() - ici.getX()) * Math.abs(sens.getStepX()) + Math.abs(but.getZ() - ici.getZ()) * Math.abs(sens.getStepZ());
+		boolean obstacle = false;
+		for (int k = 1; k <= reste && rangeeDetoursRates < 2; k++) {
+			BlockPos q = caseRangee(ici, sens, k);
+			if (!terrain.debout(q.getX(), q.getY(), q.getZ())) {
+				obstacle = true;
+			} else if (obstacle) {
+				BlockPos plusLoin = caseRangee(ici, sens, k + 1);
+				if (k < reste && terrain.blesse(monde.getBlockState(caseRangee(ici, sens, k - 1)))
+						&& terrain.debout(plusLoin.getX(), plusLoin.getY(), plusLoin.getZ())) {
+					// Pas sur la case collée au buisson, on s'y piquerait en arrivant ; elle se fera au retour.
+					q = plusLoin;
+				}
+				if (aller(p, q, Trajet.DETOUR)) {
+					rangeeDetoursRates++;
+					rangeeAvance = -Double.MAX_VALUE;
+					rangeeSansAvance = 0;
+					if (trace) {
+						MoissonClient.LOGGER.info("(moisson) rangée : obstacle contourné jusqu'à {}", q.toShortString());
+					}
+					return false;
+				}
+				break;
+			}
+		}
+		MoissonClient.LOGGER.info("(moisson) rangée : pas de passage après {}, on n'ira pas plus loin", ici.toShortString());
+		lacher(mc);
+		rangeeDetoursRates = 0;
+		if (phaseRangee == PhaseRangee.CASSE) {
+			rangeeFin = caseRangee(ici, sens, 0);
+			passerEn(PhaseRangee.SEME);
+		} else {
+			rangeeDebut = caseRangee(ici, sens, 0);
+			rangeeProlongee = true;
+		}
+		return true;
 	}
 
 	/**
@@ -2253,18 +2569,27 @@ public final class Session {
 	 * précédent, un autre joueur) : semées comme les autres, avec la plante de la rangée.
 	 */
 	private void semisOrphelins(LocalPlayer p, Direction sens) {
+		MoissonConfig c = MoissonClient.config();
+		if (!c.replanter || !c.semis) {
+			return;
+		}
 		BlockState plante = rangeePlante;
 		if (plante == null) {
-			// Pas encore de plante cassée dans cette rangée : celle des cases voisines.
+			// Pas encore de plante cassée dans cette rangée : une autre de la rangée, sinon celle d'à côté.
 			BlockPos ici = pieds(p);
-			for (int k = -3; k <= 3 && plante == null; k++) {
-				for (int l = -1; l <= 1 && plante == null; l++) {
-					BlockPos q = ici.relative(sens, k).relative(sens.getClockWise(), l);
-					BlockState b = monde.getBlockState(q);
-					if (Cultures.famille(b) == Cultures.Famille.SEMIS) {
-						plante = b;
+			for (int l : new int[] {0, -1, 1}) {
+				for (int k = 0; k <= (l == 0 ? 24 : 3) && plante == null; k++) {
+					for (int cote = -1; cote <= 1 && plante == null; cote += 2) {
+						BlockPos q = ici.relative(sens, k * cote).relative(sens.getClockWise(), l);
+						BlockState b = monde.getBlockState(q);
+						if (Cultures.famille(b) == Cultures.Famille.SEMIS && (l != 0 || surLaRangee(q.getX(), q.getZ()))) {
+							plante = b;
+						}
 					}
 				}
+			}
+			if (plante == null) {
+				plante = rangeePlantePrecedente;
 			}
 			if (plante == null) {
 				return;
@@ -2371,15 +2696,11 @@ public final class Session {
 		// Au bout de la rangée : demi-tour (retour) ou rangée suivante.
 		if (reste <= 0.6 && (prochaine == null || avanceProchaine > reste + 0.6)) {
 			if (casser) {
-				phaseRangee = PhaseRangee.SEME;
-				cibleRangee = null;
-				pointRangee = null;
-				rangeeAvance = -Double.MAX_VALUE;
-				rangeeSansAvance = 0;
-				rangeeRegardA = 0;
+				passerEn(PhaseRangee.SEME);
 				return true;
 			}
-			if (prolongerRangee(c)) {
+			// Sac plein : on s'en occupe avant d'aller récolter derrière le départ.
+			if (!rangeePleine && prolongerRangee(c)) {
 				return true;
 			}
 			if (rangeePleine) {
@@ -2389,16 +2710,30 @@ public final class Session {
 					lacher(mc);
 					return true;
 				}
-				rangeePleine = false;
 				if (p.getInventory().getFreeSlot() < 0) {
+					// Une shulker, là ou au bord du champ ; sinon c'est fini.
+					rangeeShulkers = shulkersRemplis;
+					if (ranger(mc, p, c, true)) {
+						return true;
+					}
+					rangeePleine = false;
 					arreter(mc, Raison.INVENTAIRE);
+					return true;
+				}
+				rangeePleine = false;
+				if (shulkersRemplis > rangeeShulkers) {
+					// Sac vidé dans la shulker : la même rangée, pour ce qui restait à récolter plus loin.
+					passerEn(PhaseRangee.CASSE);
 					return true;
 				}
 			}
 			if (c.ligneRetour && rangeeSuivante(c)) {
 				return true;
 			}
-			// Fini : la marche normale ramasse et finit ce qui reste, puis s'arrête (LIGNE).
+			// Fini : la marche normale ramasse et finit ce qui reste, puis s'arrête (LIGNE). Les cases laissées
+			// de côté en passant ont droit à un dernier essai (pas celles que le serveur a refusées).
+			ignorees.values().removeIf(t -> t <= tick + IGNORE_TICKS);
+			majTaches(p);
 			rangeeActive = false;
 			iPassage = passage == null ? 0 : passage.size();
 			lacher(mc);
@@ -2423,6 +2758,16 @@ public final class Session {
 				rangeeRateeCle = Long.MIN_VALUE;
 				ratee = false;
 				prochaine = null;
+			}
+		} else {
+			rangeeRateeCle = Long.MIN_VALUE;
+		}
+		if (!ratee) {
+			// Plus rien à faire avant : un obstacle juste devant se contourne.
+			BlockPos devant = caseRangee(pieds(p), sens, 1);
+			if (reste > 0.6 && !new Terrain().debout(devant.getX(), devant.getY(), devant.getZ())) {
+				lacher(mc);
+				return contourner(mc, p, sens, but);
 			}
 		}
 		if (!ratee) {
@@ -2454,7 +2799,7 @@ public final class Session {
 			cibleLacet = Regard.lacet(vx, vz) + rangeeDecalage;
 			cibleTangage = rangeeTangage;
 		}
-		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, VITESSE_BALAYAGE);
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), cibleLacet, cibleTangage, Math.min(VITESSE_BALAYAGE, c.vitesseRegard));
 		tourner(p, r[0], r[1]);
 		vivantAncre = false;
 		etat = casser ? "récolte" : "sème";
@@ -2463,7 +2808,7 @@ public final class Session {
 		if (tick >= prochainCoup) {
 			BlockHitResult hit = rayon(p);
 			if (hit != null && gesteRangee(mc, p, c, hit, casser)) {
-				prochainCoup = tick + (casser ? rythme.delai(2, 4) : rythme.delai(2, 3));
+				prochainCoup = tick + (casser ? delaiRangee(c, 2) : delaiRangee(c, 3));
 			}
 		}
 
@@ -2474,15 +2819,15 @@ public final class Session {
 			rangeeAvance = le;
 			rangeeSansAvance = 0;
 		} else if (++rangeeSansAvance > 100) {
-			// Bloqué (un obstacle, une case qu'on n'arrive pas à faire) : la marche normale prend le relais.
+			// Bloqué (un mob, un bord qu'on ne franchit pas, une case qu'on n'arrive pas à faire).
 			if (trace) {
-				MoissonClient.LOGGER.info("(moisson) rangée : plus d'avance, la marche normale reprend");
+				MoissonClient.LOGGER.info("(moisson) rangée : plus d'avance");
 			}
 			if (prochaine != null) {
 				ignorees.put(cleIgnore(prochaine), tick + IGNORE_TICKS);
 			}
 			rangeeSansAvance = 0;
-			return false;
+			return contourner(mc, p, sens, but);
 		}
 		// Vers un point de l'axe un peu devant soi : on reste sur la rangée, quelle que soit la direction du
 		// regard (au demi-tour, on recule puis on se retourne sans s'arrêter).
@@ -2493,14 +2838,23 @@ public final class Session {
 		double rel = Math.toRadians(Regard.ecart(p.getYRot(), Regard.lacet(dx, dz)));
 		double av = Math.cos(rel);
 		double cote = Math.sin(rel);
-		boolean marcher = rangeeMarche && reste > 0.3;
-		mc.options.keyUp.setDown(marcher && av > 0.38);
-		mc.options.keyDown.setDown(marcher && av < -0.38);
-		mc.options.keyRight.setDown(marcher && cote > 0.38);
-		mc.options.keyLeft.setDown(marcher && cote < -0.38);
+		// L'élan porte d'un demi-bloc : jamais vers un buisson ou un cactus tout proche, et on ne trotte que si
+		// les trois cases suivantes sont praticables.
+		boolean marcher = rangeeMarche && reste > 0.3 && !piqueDevant(p, ux, uz);
+		boolean degage = true;
+		Terrain sol = new Terrain();
+		for (int k = 1; k <= 3 && degage; k++) {
+			BlockPos q = caseRangee(pieds(p), sens, k);
+			degage = sol.debout(q.getX(), q.getY(), q.getZ()) || k > reste;
+		}
+		Touches.mettre(mc.options.keyUp, marcher && av > 0.38);
+		Touches.mettre(mc.options.keyDown, marcher && av < -0.38);
+		Touches.mettre(mc.options.keyRight, marcher && cote > 0.38);
+		Touches.mettre(mc.options.keyLeft, marcher && cote < -0.38);
 		// Au retour, un petit trot quand rien n'est raté (la resème suit) ; jamais à l'aller.
-		mc.options.keySprint.setDown(!casser && marcher && av > 0.9);
-		mc.options.keyShift.setDown(presDuBord(p));
+		Touches.mettre(mc.options.keySprint, !casser && marcher && degage && av > 0.9);
+		Touches.mettre(mc.options.keyShift, presDuBord(p));
+		Touches.mettre(mc.options.keyJump, false);
 		marche = true;
 		return true;
 	}
@@ -2516,10 +2870,9 @@ public final class Session {
 		Tache ici = Tache.bloc(Tache.Genre.RECOLTER, pos.getX(), pos.getY(), pos.getZ());
 		if (surLaRangee(pos.getX(), pos.getZ()) && f != null && f != Cultures.Famille.BAIES && Cultures.activee(f, c)
 				&& Cultures.mure(monde, pos, s, f) && !ignoree(ici)) {
-			if (f == Cultures.Famille.SEMIS && c.houe) {
-				prendreHoue(p);
-			} else if (c.meilleurOutil && (f == Cultures.Famille.FRUIT || f == Cultures.Famille.TIGE)) {
-				meilleurOutil(p, s);
+			// Le serveur vient peut-être de remettre cette plante (récolte refusée) : on le compte avant de recasser.
+			if (refusee(pos) || changerOutil(p, s, f, c)) {
+				return false;
 			}
 			taches.removeIf(t -> t.genre() == Tache.Genre.RECOLTER && t.cle() == ici.cle());
 			if (f == Cultures.Famille.SEMIS) {
@@ -2600,6 +2953,7 @@ public final class Session {
 	 * couloir, et en ressortant d'un saut on écraserait la terre labourée).
 	 */
 	private boolean traceEau;
+	private boolean traceSaut;
 
 	private void eviterLesRigoles(int y) {
 		Terrain terrain = new Terrain();
@@ -2706,8 +3060,17 @@ public final class Session {
 				iPassage++;
 				continue;
 			}
-			List<Chemin.Case> vers = Chemin.trouver(terrain, depart,
-					cas -> Math.hypot(cas.x() + 0.5 - but.x(), cas.z() + 0.5 - but.z()) <= 1.2, LIMITE_CHEMIN);
+			// Trop loin pour être chargé chez le client : on avance d'abord jusqu'où le terrain est connu.
+			double bx = but.x();
+			double bz = but.z();
+			double loin = Math.hypot(bx - p.getX(), bz - p.getZ());
+			for (double d = loin; d > 16 && !charge(bx, bz); d -= 8) {
+				bx = p.getX() + (but.x() - p.getX()) * (d - 8) / loin;
+				bz = p.getZ() + (but.z() - p.getZ()) * (d - 8) / loin;
+			}
+			// En chemin, l'eau ou un mur peuvent tomber pile sur l'étape : on s'en approche seulement.
+			double rayonArrivee = bx == but.x() && bz == but.z() ? 1.2 : 3.0;
+			List<Chemin.Case> vers = Chemin.trouverVers(terrain, depart, bx, bz, rayonArrivee, limiteChemin());
 			if (vers != null && !vers.isEmpty()) {
 				suivre(Chemin.lisser(terrain, depart, vers));
 				return true;
@@ -2717,6 +3080,9 @@ public final class Session {
 				MoissonClient.LOGGER.info("(moisson) Point de passage inaccessible : {}", but);
 			}
 			iPassage++;
+			// Une recherche ratée explore beaucoup de cases : une seule par tick, la suivante au prochain.
+			rechercheRatee = true;
+			return false;
 		}
 		return false;
 	}
@@ -2736,7 +3102,7 @@ public final class Session {
 		if (!cibles.isEmpty()) {
 			Planificateur.Proches proches = new Planificateur.Proches(cibles);
 			List<Chemin.Case> trouve = Chemin.trouver(terrain, depart,
-					cas -> proches.atteint(cas, portee, (k, t) -> !masqueeDepuis(t, BlockPos.asLong(k.x(), k.y(), k.z()))), LIMITE_CHEMIN);
+					cas -> proches.atteint(cas, portee, (k, t) -> !masqueeDepuis(t, BlockPos.asLong(k.x(), k.y(), k.z()))), limiteChemin());
 			if (trouve != null && !trouve.isEmpty()) {
 				ticksSurPlace = 0;
 				suivre(Chemin.lisser(terrain, depart, trouve));
@@ -2747,7 +3113,7 @@ public final class Session {
 				for (Tache t : cibles) {
 					ignorees.put(cleIgnore(t), tick + IGNORE_TICKS);
 				}
-				taches.removeAll(cibles);
+				taches.removeAll(new java.util.HashSet<>(cibles));
 				MoissonClient.LOGGER.info("(moisson) {} cibles hors d'atteinte à pied, ignorées 30 s : {}", cibles.size(), cibles);
 			} else {
 				// Déjà sur une case d'où l'on atteint quelque chose : un objet au sol, on va droit dessus.
@@ -2786,15 +3152,20 @@ public final class Session {
 		}
 		// Retour près du départ (pas pile sur le même bloc à chaque fois), sauf si on y est déjà.
 		if (c.retourAuDepart && ici.distManhattan(origine) > 2) {
+			if (tick < retourBloqueJusqua) {
+				return false;
+			}
 			if (retour == null) {
 				retour = casePresDuDepart(terrain);
 			}
 			Chemin.Case but = new Chemin.Case(retour.getX(), retour.getY(), retour.getZ());
-			List<Chemin.Case> vers = Chemin.trouver(terrain, depart, but::equals, LIMITE_CHEMIN);
+			List<Chemin.Case> vers = Chemin.trouverVers(terrain, depart, but.x() + 0.5, but.z() + 0.5, 0.1, limiteChemin());
 			if (vers != null && !vers.isEmpty()) {
 				suivre(Chemin.lisser(terrain, depart, vers));
 				return true;
 			}
+			retour = null;
+			retourBloqueJusqua = tick + RETOUR_BLOQUE;
 		} else {
 			retour = null;
 		}
@@ -2826,9 +3197,9 @@ public final class Session {
 		double dx = e.getX() - p.getX();
 		double dz = e.getZ() - p.getZ();
 		marche = true;
-		mc.options.keyShift.setDown(true);
+		Touches.mettre(mc.options.keyShift, true);
 		if (dx * dx + dz * dz < 0.04) {
-			mc.options.keyUp.setDown(false);
+			Touches.mettre(mc.options.keyUp, false);
 			return;
 		}
 		// Jamais à travers un buisson de baies ou un cactus pour un objet : on y renonce un moment.
@@ -2841,9 +3212,9 @@ public final class Session {
 			return;
 		}
 		float lacet = Regard.lacet(dx, dz);
-		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, 20f);
+		float[] r = tete.pas(p.getYRot(), p.getXRot(), lacet, tangageMarche, Math.min(20f, c.vitesseRegard));
 		tourner(p, r[0], r[1]);
-		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
+		Touches.mettre(mc.options.keyUp, Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 	}
 
 	/** Une case où se poser près du point d'activation (à 1 bloc près, praticable). */
@@ -2872,6 +3243,101 @@ public final class Session {
 		return false;
 	}
 
+	/**
+	 * Un trajet qu'on fait d'une traite, sans travailler en route : vers un endroit où poser la shulker, retour
+	 * dans le champ ensuite, ou le tour d'un obstacle en travers de la rangée.
+	 */
+	private enum Trajet { AUCUN, RANGER, REVENIR, DETOUR }
+
+	private Trajet trajet = Trajet.AUCUN;
+	private BlockPos repriseApresRangement;
+	private long rangementCherche;
+
+	private boolean aller(LocalPlayer p, BlockPos vers, Trajet pourquoi) {
+		BlockPos ici = pieds(p);
+		Terrain terrain = new Terrain();
+		Chemin.Case depart = new Chemin.Case(ici.getX(), ici.getY(), ici.getZ());
+		List<Chemin.Case> chemins = Chemin.trouverVers(terrain, depart, vers.getX() + 0.5, vers.getZ() + 0.5, 0.1, limiteChemin());
+		if (chemins == null || chemins.isEmpty()) {
+			return false;
+		}
+		visee = null;
+		approche = null;
+		suivre(Chemin.lisser(terrain, depart, chemins));
+		trajet = pourquoi;
+		return true;
+	}
+
+	private void suivreTrajet(Minecraft mc, LocalPlayer p, MoissonConfig c) {
+		if (chemin != null) {
+			marcher(mc, p, c);
+			return;
+		}
+		// Arrivé, ou chemin abandonné.
+		Trajet fait = trajet;
+		trajet = Trajet.AUCUN;
+		lacher(mc);
+		if (fait == Trajet.RANGER && !ranger(mc, p, c, false) && repriseApresRangement != null) {
+			// Rien à poser ici finalement : on retourne où l'on était.
+			aller(p, repriseApresRangement, Trajet.REVENIR);
+			repriseApresRangement = null;
+		}
+	}
+
+	/**
+	 * Plus une case libre : la récolte va dans une shulker, ici ou (si {@code marcher}) à l'endroit le plus
+	 * proche où la poser : en plein champ, il n'y a que de la terre labourée autour de soi. Vrai si c'est parti.
+	 */
+	private boolean ranger(Minecraft mc, LocalPlayer p, MoissonConfig c, boolean marcher) {
+		if (!c.remplirShulkers || rangementHS || !rangement.utile(p, recolte(), GRAINES, c.grainesGardees)) {
+			return false;
+		}
+		if (rangement.possible(p, recolte(), GRAINES, c.grainesGardees)) {
+			lacher(mc);
+			chemin = null;
+			approche = null;
+			if (rangement.commencer(p)) {
+				etat = "range";
+				return true;
+			}
+		}
+		if (!marcher || tick < rangementCherche) {
+			return false;
+		}
+		BlockPos ici = pieds(p);
+		java.util.Set<BlockPos> semis = casesASemer();
+		Terrain terrain = new Terrain();
+		Chemin.Case depart = new Chemin.Case(ici.getX(), ici.getY(), ici.getZ());
+		List<Chemin.Case> vers = Chemin.trouver(terrain, depart,
+				cas -> Rangement.emplacementDepuis(p, new BlockPos(cas.x(), cas.y(), cas.z()), semis) != null, limiteChemin());
+		if (vers == null || vers.isEmpty()) {
+			// Nulle part où la poser : on ne refait pas cette recherche à chaque tick.
+			rangementCherche = tick + 200;
+			return false;
+		}
+		MoissonClient.LOGGER.info("(moisson) Inventaire plein : on va poser la shulker en {}", vers.getLast());
+		repriseApresRangement = ici;
+		visee = null;
+		approche = null;
+		suivre(Chemin.lisser(terrain, depart, vers));
+		trajet = Trajet.RANGER;
+		return true;
+	}
+
+	/** Ce point du monde est-il chargé chez le client ? (ClientLevel.hasChunk répond toujours oui.) */
+	private boolean charge(double x, double z) {
+		return monde.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4) != null;
+	}
+
+	private boolean rechercheRatee;
+	private long retourBloqueJusqua;
+
+	/** Assez pour traverser la zone (deux couches de cases au plus), sans jamais chercher sans fin. */
+	private int limiteChemin() {
+		int cases = (maxX - minX + 5) * (maxZ - minZ + 5);
+		return Math.clamp((int) (cases * 1.2), LIMITE_CHEMIN, LIMITE_CHEMIN_MAX);
+	}
+
 	private void suivre(List<Chemin.Case> nouveau) {
 		nouvelleEtape();
 		chemin = nouveau;
@@ -2896,15 +3362,23 @@ public final class Session {
 		lacher(mc);
 	}
 
+	/** Le garde-fou a pressé Accroupi, peut-être pendant que le joueur marchait lui-même (attente de la repousse). */
+	private boolean accroupiGarde;
+
 	private void lacher(Minecraft mc) {
+		if (accroupiGarde) {
+			// Celle-là seulement : les touches de marche sont peut-être celles du joueur.
+			accroupiGarde = false;
+			Touches.mettre(mc.options.keyShift, false);
+		}
 		if (marche) {
-			mc.options.keyDown.setDown(false);
-			mc.options.keyLeft.setDown(false);
-			mc.options.keyRight.setDown(false);
-			mc.options.keyUp.setDown(false);
-			mc.options.keyShift.setDown(false);
-			mc.options.keyJump.setDown(false);
-			mc.options.keySprint.setDown(false);
+			Touches.mettre(mc.options.keyDown, false);
+			Touches.mettre(mc.options.keyLeft, false);
+			Touches.mettre(mc.options.keyRight, false);
+			Touches.mettre(mc.options.keyUp, false);
+			Touches.mettre(mc.options.keyShift, false);
+			Touches.mettre(mc.options.keyJump, false);
+			Touches.mettre(mc.options.keySprint, false);
 			marche = false;
 		}
 	}
@@ -2921,8 +3395,8 @@ public final class Session {
 		BlockPos ici = pieds(p);
 		Chemin.Case cas = new Chemin.Case(ici.getX(), ici.getY(), ici.getZ());
 		boolean objetSousLesPieds = false;
-		for (Tache t : taches) {
-			if (t.genre() == Tache.Genre.RAMASSER && Planificateur.atteint(cas, t, 0)) {
+		for (Tache t : objetsAuSol) {
+			if (Planificateur.atteint(cas, t, 0) && monde.getEntity((int) t.cle()) != null) {
 				objetSousLesPieds = true;
 				break;
 			}
@@ -2933,12 +3407,9 @@ public final class Session {
 			ticksPlein = 0;
 			if (phaseRangee == PhaseRangee.CASSE) {
 				MoissonClient.LOGGER.info("(moisson) inventaire plein : demi-tour pour resemer ce qui est cassé");
-				phaseRangee = PhaseRangee.SEME;
+				passerEn(PhaseRangee.SEME);
 				rangeePleine = true;
-				cibleRangee = null;
-				pointRangee = null;
-				rangeeAvance = -Double.MAX_VALUE;
-				rangeeSansAvance = 0;
+				rangeeShulkers = shulkersRemplis;
 			}
 		} else if (objetSousLesPieds && ticksPlein > PLEIN_TICKS) {
 			arreter(mc, Raison.INVENTAIRE);

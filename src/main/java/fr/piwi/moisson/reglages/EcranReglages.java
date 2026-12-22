@@ -110,6 +110,8 @@ final class EcranReglages {
 		builder.setSavingRunnable(() -> {
 			c.normaliser();
 			c.sauver();
+			// Le fichier a pu être relu pendant que l'écran était ouvert : ce qui est affiché fait foi.
+			MoissonClient.remplacer(c);
 		});
 		return builder.build();
 	}

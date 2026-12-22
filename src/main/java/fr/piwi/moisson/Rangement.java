@@ -22,11 +22,21 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CartographyTableBlock;
+import net.minecraft.world.level.block.CraftingTableBlock;
 import net.minecraft.world.level.block.FarmlandBlock;
+import net.minecraft.world.level.block.GrindstoneBlock;
+import net.minecraft.world.level.block.LoomBlock;
+import net.minecraft.world.level.block.NoteBlock;
+import net.minecraft.world.level.block.StonecutterBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -50,6 +60,9 @@ final class Rangement {
 	private long arriveA = -1;
 	private long tick;
 	private boolean marche;
+	/** La shulker prise dans le sac : la case du sac et celle de la barre échangées, à remettre à la fin. */
+	private int echangeSac = -1;
+	private int echangeBarre;
 
 	Rangement(Session session) {
 		this.session = session;
@@ -109,8 +122,9 @@ final class Rangement {
 	}
 
 	private static int compter(Inventory inventory, Item item) {
+		// Main secondaire comprise : les graines y sont pendant la récolte.
 		int n = 0;
-		for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
 			if (inventory.getItem(i).is(item)) {
 				n += inventory.getItem(i).getCount();
 			}
@@ -129,8 +143,8 @@ final class Rangement {
 		return !graines.contains(stack.getItem()) || compter(inventory, stack.getItem()) - stack.getCount() >= gardees;
 	}
 
-	/** Une shulker avec de la place, de la récolte à y mettre, et un endroit où la poser. */
-	boolean possible(LocalPlayer p, Set<Item> recolte, Set<Item> graines, int gardees) {
+	/** Une shulker avec de la place, et de la récolte à y mettre. */
+	boolean utile(LocalPlayer p, Set<Item> recolte, Set<Item> graines, int gardees) {
 		Inventory inv = p.getInventory();
 		if (caseShulker(inv) < 0) {
 			return false;
@@ -139,7 +153,12 @@ final class Rangement {
 		for (int i = 0; i < Inventory.INVENTORY_SIZE && !aRanger; i++) {
 			aRanger = rangeable(inv.getItem(i), inv, recolte, graines, gardees);
 		}
-		return aRanger && emplacement(p, session.casesASemer()) != null;
+		return aRanger;
+	}
+
+	/** Et un endroit où la poser, d'ici ? */
+	boolean possible(LocalPlayer p, Set<Item> recolte, Set<Item> graines, int gardees) {
+		return utile(p, recolte, graines, gardees) && emplacement(p, session.casesASemer()) != null;
 	}
 
 	/**
@@ -147,8 +166,17 @@ final class Rangement {
 	 * qu'elle s'ouvre), sur un sol plein qui n'est ni de la terre labourée ni de l'eau, hors du joueur.
 	 */
 	static BlockPos emplacement(LocalPlayer p, Set<BlockPos> aSemer) {
+		return emplacement(p, BlockPos.containing(p.getX(), p.getY() + 0.2, p.getZ()), p.getBoundingBox(), p.getEyePosition(), aSemer);
+	}
+
+	/** Le même choix pour un joueur qui se tiendrait debout dans cette case (à un quart de bloc près). */
+	static BlockPos emplacementDepuis(LocalPlayer p, BlockPos pieds, Set<BlockPos> aSemer) {
+		Vec3 centre = Vec3.atBottomCenterOf(pieds);
+		return emplacement(p, pieds, new AABB(centre.x - 0.45, centre.y, centre.z - 0.45, centre.x + 0.45, centre.y + 1.8, centre.z + 0.45), centre.add(0, p.getEyeHeight(), 0), aSemer);
+	}
+
+	private static BlockPos emplacement(LocalPlayer p, BlockPos pieds, AABB corps, Vec3 yeux, Set<BlockPos> aSemer) {
 		Level level = p.level();
-		BlockPos pieds = BlockPos.containing(p.getX(), p.getY() + 0.2, p.getZ());
 		List<BlockPos> candidats = new ArrayList<>();
 		for (int dx = -1; dx <= 1; dx++) {
 			for (int dz = -1; dz <= 1; dz++) {
@@ -165,14 +193,55 @@ final class Rangement {
 					&& level.getFluidState(sol).isEmpty()
 					&& !(level.getBlockState(sol).getBlock() instanceof FarmlandBlock)
 					&& level.getBlockState(sol).isFaceSturdy(level, sol, Direction.UP)
-					&& !new AABB(c).intersects(p.getBoundingBox())) {
+					&& !interactif(level.getBlockState(sol))
+					&& !new AABB(c).intersects(corps)
+					&& pointVisible(p, yeux, sol) != null) {
 				return c;
 			}
 		}
 		return null;
 	}
 
+	/**
+	 * Un point du dessus de ce bloc que ces yeux voient, null s'il n'y en a pas : debout dans du blé mûr, la
+	 * plante cache le sol d'à côté, et le clic tomberait sur elle au lieu de poser la shulker.
+	 */
+	private static Vec3 pointVisible(LocalPlayer p, Vec3 yeux, BlockPos sol) {
+		// Le plus loin des yeux d'abord vu : c'est là que la plante sous nos pieds gêne le moins.
+		Vec3 meilleur = null;
+		for (double dx : new double[] {0.5, 0.75, 0.25}) {
+			for (double dz : new double[] {0.5, 0.75, 0.25}) {
+				Vec3 point = new Vec3(sol.getX() + dx, sol.getY() + 0.95, sol.getZ() + dz);
+				if ((meilleur == null || point.distanceToSqr(yeux) > meilleur.distanceToSqr(yeux)) && voitBien(p, yeux, point, sol)) {
+					meilleur = point;
+				}
+			}
+		}
+		return meilleur;
+	}
+
+	/** Vu, et encore vu si la visée tombe un peu court (elle est juste à 1,5° près). */
+	private static boolean voitBien(LocalPlayer p, Vec3 yeux, Vec3 point, BlockPos sol) {
+		Vec3 versLesYeux = new Vec3(yeux.x - point.x, 0, yeux.z - point.z);
+		double l = versLesYeux.length();
+		return voit(p, yeux, point, sol) && (l < 0.2 || voit(p, yeux, point.add(versLesYeux.scale(0.12 / l)), sol));
+	}
+
+	private static boolean voit(LocalPlayer p, Vec3 yeux, Vec3 point, BlockPos sol) {
+		Vec3 fin = point.add(point.subtract(yeux).normalize().scale(0.3));
+		BlockHitResult hit = p.level().clip(new ClipContext(yeux, fin, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+		return hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(sol) && hit.getDirection() == Direction.UP;
+	}
+
+	/** Un clic droit sur ce sol ouvrirait un écran (coffre, établi…) au lieu de poser la shulker. */
+	private static boolean interactif(BlockState sol) {
+		Block b = sol.getBlock();
+		return sol.hasBlockEntity() || b instanceof CraftingTableBlock || b instanceof LoomBlock || b instanceof CartographyTableBlock
+				|| b instanceof StonecutterBlock || b instanceof GrindstoneBlock || b instanceof NoteBlock;
+	}
+
 	boolean commencer(LocalPlayer p) {
+		echangeSac = -1;
 		emplacement = emplacement(p, session.casesASemer());
 		if (emplacement == null) {
 			return false;
@@ -195,14 +264,20 @@ final class Rangement {
 		vue.blocPose = level.getBlockState(emplacement).getBlock() instanceof ShulkerBoxBlock;
 		vue.menuOuvert = p.containerMenu instanceof ShulkerBoxMenu;
 		vue.resteATransferer = vue.menuOuvert && aTransferer(p.containerMenu, p.getInventory(), recolte, graines, gardees) != null;
+		vue.placeLibre = p.getInventory().getFreeSlot() >= 0;
 		vue.shulkerRamassee = compterShulkers(p.getInventory()) >= shulkersAvant;
 
+		Dechargement.Etape avant = dechargement.etape();
 		Dechargement.Ordre ordre = dechargement.tick(vue);
+		if (Session.trace && dechargement.etape() != avant) {
+			MoissonClient.LOGGER.info("(moisson) rangement : {} → {}, case libre {}, posée {}, menu {}", avant, dechargement.etape(),
+					p.getInventory().getFreeSlot(), vue.blocPose, vue.menuOuvert);
+		}
 		switch (ordre) {
 			case PRENDRE_SHULKER -> prendreShulker(mc, p);
 			case POSER -> {
 				BlockPos sol = emplacement.below();
-				BlockHitResult hit = viser(p, () -> pointSurLeDessus(sol), sol, Direction.UP);
+				BlockHitResult hit = viser(p, () -> pointSurLeDessus(p, sol), sol, Direction.UP);
 				if (hit != null) {
 					cliquer(mc, p, hit);
 					point = null;
@@ -253,6 +328,11 @@ final class Rangement {
 		Dechargement fini = dechargement;
 		dechargement = null;
 		lacher(mc);
+		if (echangeSac >= 0 && p.containerMenu == p.inventoryMenu) {
+			// Ce qu'on tenait (la houe…) revient dans la barre, la shulker (si elle y est) dans le sac.
+			mc.gameMode.handleContainerInput(p.inventoryMenu.containerId, echangeSac, echangeBarre, ContainerInput.SWAP, p);
+		}
+		echangeSac = -1;
 		p.getInventory().setSelectedSlot(caseAvant);
 		return fini;
 	}
@@ -304,9 +384,18 @@ final class Rangement {
 		return hit;
 	}
 
-	private Vec3 pointSurLeDessus(BlockPos sol) {
-		double[] q = session.geste().pointAuHasard(0, 0, 0, 1, 1, 1, 0.2);
-		return new Vec3(sol.getX() + q[0], sol.getY() + 0.95, sol.getZ() + q[2]);
+	/** Un point au hasard du dessus, que l'on voit ; à défaut un point sûr. */
+	private Vec3 pointSurLeDessus(LocalPlayer p, BlockPos sol) {
+		Vec3 point = null;
+		for (int i = 0; i < 6; i++) {
+			double[] q = session.geste().pointAuHasard(0, 0, 0, 1, 1, 1, 0.2);
+			point = new Vec3(sol.getX() + q[0], sol.getY() + 0.95, sol.getZ() + q[2]);
+			if (voitBien(p, p.getEyePosition(), point, sol)) {
+				return point;
+			}
+		}
+		Vec3 sur = pointVisible(p, p.getEyePosition(), sol);
+		return sur == null ? point : sur;
 	}
 
 	private Vec3 pointDans(BlockPos pos) {
@@ -335,15 +424,15 @@ final class Rangement {
 		float lacet = Regard.lacet(dx, dz);
 		float[] r = session.geste().pas(p.getYRot(), p.getXRot(), lacet, 35f, 20f);
 		session.tourner(p, r[0], r[1]);
-		mc.options.keyShift.setDown(true);
-		mc.options.keyUp.setDown(Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
+		Touches.mettre(mc.options.keyShift, true);
+		Touches.mettre(mc.options.keyUp, Math.abs(Regard.ecart(p.getYRot(), lacet)) < 35f);
 		marche = true;
 	}
 
 	private void lacher(Minecraft mc) {
 		if (marche) {
-			mc.options.keyUp.setDown(false);
-			mc.options.keyShift.setDown(false);
+			Touches.mettre(mc.options.keyUp, false);
+			Touches.mettre(mc.options.keyShift, false);
 			marche = false;
 		}
 	}
@@ -396,6 +485,8 @@ final class Rangement {
 		int caseMenu = caseS < Inventory.getSelectionSize() ? InventoryMenu.USE_ROW_SLOT_START + caseS : caseS;
 		mc.gameMode.handleContainerInput(p.inventoryMenu.containerId, caseMenu, barre, ContainerInput.SWAP, p);
 		inventory.setSelectedSlot(barre);
+		echangeSac = caseS;
+		echangeBarre = barre;
 	}
 
 	private static void cliquer(Minecraft mc, LocalPlayer p, BlockHitResult cible) {

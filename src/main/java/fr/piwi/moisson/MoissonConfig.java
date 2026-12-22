@@ -2,12 +2,14 @@ package fr.piwi.moisson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import fr.piwi.moisson.logique.Garde;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Réglages lus dans config/moisson.json (créé avec les valeurs par défaut au premier lancement, relu tout
@@ -133,27 +135,58 @@ public final class MoissonConfig {
 		delaiMin = Math.clamp(delaiMin, 1, 40);
 		delaiMax = Math.clamp(delaiMax, delaiMin, 80);
 		vitesseRegard = Math.clamp(vitesseRegard, 5, 90);
-		amplitudeCamera = Math.clamp(amplitudeCamera, 0.0, 5.0);
+		MoissonConfig defaut = new MoissonConfig();
+		amplitudeCamera = Double.isFinite(amplitudeCamera) ? Math.clamp(amplitudeCamera, 0.0, 5.0) : defaut.amplitudeCamera;
 		grainesGardees = Math.clamp(grainesGardees, 16, 256);
-		portee = Math.clamp(portee, 2.0, 4.5);
+		portee = Double.isFinite(portee) ? Math.clamp(portee, 2.0, 4.5) : defaut.portee;
 		vieMin = Math.clamp(vieMin, 0, 19);
 		rayonMonstres = Math.clamp(rayonMonstres, 0, 32);
 	}
 
-	static MoissonConfig load() {
+	/** Le fichier du joueur est illisible (faute de frappe) : il est mis de côté avant d'être remplacé. */
+	private static boolean illisible;
+
+	static boolean illisible() {
+		return illisible;
+	}
+
+	/** Les réglages de ce texte JSON, ou null s'il est illisible ou vide. */
+	static MoissonConfig depuis(String json) {
+		try {
+			MoissonConfig config = GSON.fromJson(json, MoissonConfig.class);
+			if (config != null) {
+				config.normaliser();
+			}
+			return config;
+		} catch (JsonParseException e) {
+			return null;
+		}
+	}
+
+	String versJson() {
+		return GSON.toJson(this);
+	}
+
+	/** Lit le fichier. Illisible : {@code actuelle} reste en service (les valeurs par défaut au lancement), et rien n'est réécrit. */
+	static MoissonConfig load(MoissonConfig actuelle) {
 		Path file = fichier();
 		MoissonConfig config = null;
-		try {
-			if (Files.exists(file)) {
-				config = GSON.fromJson(Files.readString(file), MoissonConfig.class);
+		illisible = false;
+		if (Files.exists(file)) {
+			try {
+				config = depuis(Files.readString(file));
+				dateLue = Files.getLastModifiedTime(file).toMillis();
+			} catch (IOException e) {
+				MoissonClient.LOGGER.warn("Impossible de lire config/moisson.json", e);
 			}
-		} catch (Exception e) {
-			MoissonClient.LOGGER.warn("config/moisson.json illisible, valeurs par défaut utilisées", e);
-		}
-		if (config == null) {
+			if (config == null) {
+				illisible = true;
+				MoissonClient.LOGGER.warn("config/moisson.json illisible : réglages précédents gardés, fichier laissé tel quel");
+				return actuelle == null ? new MoissonConfig() : actuelle;
+			}
+		} else {
 			config = new MoissonConfig();
 		}
-		config.normaliser();
 		// Réécrit le fichier : les nouveaux réglages y apparaissent avec leur valeur par défaut.
 		config.sauver();
 		return config;
@@ -163,7 +196,15 @@ public final class MoissonConfig {
 		Path file = fichier();
 		try {
 			Files.createDirectories(file.getParent());
-			Files.writeString(file, GSON.toJson(this));
+			if (illisible && Files.exists(file)) {
+				// Rien de ce que le joueur a écrit n'est perdu.
+				Files.copy(file, file.resolveSibling("moisson.json.bak"), StandardCopyOption.REPLACE_EXISTING);
+			}
+			// À côté puis renommé : le fichier n'est jamais à moitié écrit.
+			Path tmp = file.resolveSibling("moisson.json.tmp");
+			Files.writeString(tmp, versJson());
+			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			illisible = false;
 			dateLue = Files.getLastModifiedTime(file).toMillis();
 		} catch (IOException e) {
 			MoissonClient.LOGGER.warn("Impossible d'écrire config/moisson.json", e);
